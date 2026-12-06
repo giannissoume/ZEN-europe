@@ -67,6 +67,8 @@ class LimeOceanApplication(ConversionTechnology):
 
     def _set_capacity_existing(self) -> Attribute:
         """No existing OAE capacity is assigned."""
+        if not self.settings.investment.use_existing_capacities:
+            return self.capacity_existing
         return self.capacity_existing.set_data(
             default_value=0,
             source=AssumptionInformation(

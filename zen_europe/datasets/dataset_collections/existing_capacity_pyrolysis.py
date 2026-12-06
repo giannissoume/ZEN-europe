@@ -39,6 +39,7 @@ class ExistingCapacityPyrolysis(DatasetCollection):
         self, element: ConversionTechnology, *, biochar_reference: bool = False
     ) -> Attribute:
         """Get existing pyrolysis capacity in GW of biochar or oil output."""
+        attr = element.capacity_existing
         biochar = cast(BiocharMarketReport, self.data["biochar_market_report"])
         capacity = biochar.calculate_capacity_addition(element)
         basis = "reported on the biochar output basis."
@@ -46,7 +47,7 @@ class ExistingCapacityPyrolysis(DatasetCollection):
             dea = cast(DEA, self.data["dea"])
             capacity /= dea.get_pyrolysis_biochar_per_oil()
             basis = "converted to oil output using the DEA biochar-to-oil ratio."
-        return element.capacity_existing.set_data(
+        return attr.set_data(
             default_value=0,
             df=format_capacity_existing(capacity.stack()),
             unit="GW",

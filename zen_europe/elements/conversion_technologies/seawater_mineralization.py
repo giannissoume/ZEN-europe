@@ -54,9 +54,11 @@ class SeawaterMineralization(ConversionTechnology):
         return self._parameters().get_capacity_limit(self)
 
     def _set_max_diffusion_rate(self) -> Attribute:
+        if not self.settings.investment.use_diffusion_rates:
+            return self.max_diffusion_rate
         investment = self.settings.investment
         rollout = self.settings.electrochemical_oae.regional_rollout_tco2_per_year
-        if not investment.use_diffusion_rates or rollout is None:
+        if rollout is None:
             return self.max_diffusion_rate
         if not investment.use_inf_spillover_rate:
             raise ValueError(

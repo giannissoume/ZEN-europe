@@ -47,6 +47,7 @@ class BasaltErwParameters(DatasetCollection):
         if self.source_path is None:
             raise ValueError("source_path must be set to load the dataset collection.")
         return {
+            "cobo_field_weathering": CoboFieldWeathering(self.source_path),
             "beerling_basalt_removal": BeerlingBasaltRemoval(self.source_path),
             "cobo_basalt_electricity": CoboBasaltElectricity(self.source_path),
             "cobo_weathering_efficiency": CoboWeatheringEfficiency(self.source_path),
@@ -194,7 +195,7 @@ class BasaltErwParameters(DatasetCollection):
                         "cap. Credit starts in the year after spreading. The curve "
                         "extrapolates beyond the field trial."
                     ),
-                    metadata=CoboFieldWeathering(self.source_path).metadata,
+                    metadata=self.data["cobo_field_weathering"].metadata,
                 ),
             )
         return element.carbon_intensity_technology.set_data(
@@ -207,7 +208,11 @@ class BasaltErwParameters(DatasetCollection):
                     "Credit 0.0406875 tCO2/t basalt at spreading. Electricity, "
                     "diesel and freight emissions are accounted for separately."
                 ),
-                metadata=self.metadata,
+                metadata={
+                    name: metadata
+                    for name, metadata in self.metadata.items()
+                    if name != "cobo_field_weathering"
+                },
             ),
         )
 

@@ -118,6 +118,8 @@ class BiocharToHardCoal(ConversionTechnology):
 
     def _set_capacity_existing(self) -> Attribute:
         """No existing capacity is assigned to the substitution route."""
+        if not self.settings.investment.use_existing_capacities:
+            return self.capacity_existing
         attr = self.capacity_existing
         return attr.set_data(
             default_value=0,

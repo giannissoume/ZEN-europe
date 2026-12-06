@@ -134,23 +134,24 @@ class CarbonConstraints(DatasetCollection):
         desnz_ghg_inventory = cast(
             DESNZGreenhouseGasInventory, self.data["desnz_ghg_inventory"]
         )
-        ons_industry_emissions = cast(
-            ONSIndustryEmissions, self.data["ons_industry_emissions"]
-        )
         set_nodes = energy_system.config.system.set_nodes
         sectors = list(energy_system.model.sectors)
         eea_nodes = [node for node in set_nodes if node != "UK"]
-        if not eea_nodes and "UK" in set_nodes:
-            return (
-                desnz_ghg_inventory.get_emissions_sectors(sectors).sum()
-                + ons_industry_emissions.get_emissions_sectors(sectors).sum()
+        if "UK" not in set_nodes:
+            return eea_ghg_inventory.get_emissions_sectors(sectors, eea_nodes).sum()
+
+        emissions = desnz_ghg_inventory.get_emissions_sectors(sectors).sum()
+        if {"food", "paper"}.intersection(sectors):
+            ons_industry = cast(
+                ONSIndustryEmissions, self.data["ons_industry_emissions"]
             )
-        emissions = eea_ghg_inventory.get_emissions_sectors(sectors, eea_nodes).sum()
-        if "UK" in set_nodes:
-            emissions = (
-                emissions
-                + desnz_ghg_inventory.get_emissions_sectors(sectors).sum()
-                + ons_industry_emissions.get_emissions_sectors(sectors).sum()
+            emissions = emissions.add(
+                ons_industry.get_emissions_sectors(sectors).sum(), fill_value=0
+            )
+        if eea_nodes:
+            emissions = emissions.add(
+                eea_ghg_inventory.get_emissions_sectors(sectors, eea_nodes).sum(),
+                fill_value=0,
             )
         return emissions
 

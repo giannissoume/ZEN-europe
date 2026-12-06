@@ -23,6 +23,12 @@ models:
           - steel
           - passenger_transport
           - truck_transport
+          - oil_products
+          - industrial_heat
+          - glass
+          - ceramic
+          - paper
+          - food
 
   bcr:
     extends: baseline
@@ -51,6 +57,12 @@ models:
           - steel
           - passenger_transport
           - truck_transport
+          - oil_products
+          - industrial_heat
+          - glass
+          - ceramic
+          - paper
+          - food
           - basalt_erw
 
   oae_only:
@@ -76,6 +88,12 @@ models:
           - steel
           - passenger_transport
           - truck_transport
+          - oil_products
+          - industrial_heat
+          - glass
+          - ceramic
+          - paper
+          - food
           - liming_oae
 
   bcr_erw:
@@ -113,6 +131,12 @@ models:
           - steel
           - passenger_transport
           - truck_transport
+          - oil_products
+          - industrial_heat
+          - glass
+          - ceramic
+          - paper
+          - food
           - basalt_erw
           - liming_oae
 
@@ -147,6 +171,12 @@ models:
           - steel
           - passenger_transport
           - truck_transport
+          - oil_products
+          - industrial_heat
+          - glass
+          - ceramic
+          - paper
+          - food
           - electrochemical_oae
 
   bcr_erw_oae_electrochemical:
@@ -174,6 +204,12 @@ models:
           - steel
           - passenger_transport
           - truck_transport
+          - oil_products
+          - industrial_heat
+          - glass
+          - ceramic
+          - paper
+          - food
           - basalt_erw
           - liming_oae
           - electrochemical_oae

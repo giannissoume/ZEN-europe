@@ -64,6 +64,8 @@ class LimeProductionCCS(ConversionTechnology):
 
     def _set_capacity_existing(self) -> Attribute:
         """No existing OAE capacity is assigned."""
+        if not self.settings.investment.use_existing_capacities:
+            return self.capacity_existing
         return self.capacity_existing.set_data(
             default_value=0,
             source=AssumptionInformation(
@@ -76,9 +78,11 @@ class LimeProductionCCS(ConversionTechnology):
         return self._parameters().get_capacity_limit(self, production=True)
 
     def _set_max_diffusion_rate(self) -> Attribute:
+        if not self.settings.investment.use_diffusion_rates:
+            return self.max_diffusion_rate
         investment = self.settings.investment
         kilns = self.settings.liming_oae.rollout_kilns_per_four_years
-        if not investment.use_diffusion_rates or kilns is None:
+        if kilns is None:
             return self.max_diffusion_rate
         if not investment.use_inf_spillover_rate:
             raise ValueError(

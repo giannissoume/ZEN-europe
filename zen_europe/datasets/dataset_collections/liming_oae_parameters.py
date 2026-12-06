@@ -49,6 +49,7 @@ class LimingOaeParameters(DatasetCollection):
 
     def _get_data(self) -> dict[str, Any]:
         return {
+            "cworthy_liming_timing": CWorthyLimingTiming(self.source_path),
             "production": MitrakiLimeProduction(self.source_path),
             "gas_carbon": IPCCEmissionFactors(self.source_path),
             "hydration": FoteinisHydration(self.source_path),
@@ -322,7 +323,7 @@ class LimingOaeParameters(DatasetCollection):
                         "shares in the generated config to credit the same gross "
                         "uptake over time in liming_oae_uptake_annual."
                     ),
-                    metadata=CWorthyLimingTiming(self.source_path).metadata,
+                    metadata=self.data["cworthy_liming_timing"].metadata,
                 ),
             )
         return self._attribute(
