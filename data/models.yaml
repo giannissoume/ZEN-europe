@@ -251,6 +251,14 @@ models:
       basalt_erw:
         use_delayed_removal: true
 
+  cdr_foundation_2034:
+    extends: bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference_erw_delayed
+    settings:
+      electrochemical_oae:
+        rollout_annual_diffusion_rate: null
+      liming_oae:
+        rollout_annual_diffusion_rate: null
+
   bcr_erw_oae_liming_delayed:
     extends: bcr_erw_oae
     settings:

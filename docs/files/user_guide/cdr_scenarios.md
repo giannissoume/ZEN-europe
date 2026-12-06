@@ -90,7 +90,26 @@ Run the small regional regression with
 `python tests/integration/electrochemical_oae_smoke/check_rollout.py /tmp/rollout --solver-cli /path/to/zen-garden`
 from the ZEN-Europe generation environment.
 
-## Four pathways with hydrogen-reference rollout and delayed ERW
+## Foundation scenario
+
+Generate the four-pathway foundation on the 2026–2050 four-year grid.
+
+```bash
+zen-europe --model cdr_foundation_2034
+```
+
+`cdr_foundation_2034` inherits the hydrogen-reference variant with delayed
+ERW documented below. It sets both OAE diffusion rates to `null` to select
+the fitted thermal proxy, which pyrolysis also uses. The system-wide
+market share allowance uses the v2.12.1 fit.
+
+Both OAE pathways first become eligible in 2034. Seawater mineralization
+uses MW of hydrogen output and has zero independent build allowance.
+Liming uses immediate uptake and the provisional allowance of two kiln
+equivalents per four-year block. Use the foundation dataset's paired
+`config.yaml` to solve with delayed ERW.
+
+## Historical hydrogen-reference comparison with delayed ERW
 
 ```bash
 zen-europe --model bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference_erw_delayed

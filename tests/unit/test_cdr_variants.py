@@ -12,6 +12,11 @@ from zen_europe.model_creator import DATA_PATH, ZenEuropeModel
 from zen_europe.settings.basalt_erw import DELAYED_ERW_PLUGIN, DELAYED_INTENSITY_UNIT
 from zen_europe.settings.structure import StructureSettings
 
+HYDROGEN_DELAYED = (
+    "bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference_erw_delayed"
+)
+FOUNDATION = "cdr_foundation_2034"
+
 VARIANTS = {
     "baseline": (False, False, False, False),
     "bcr": (True, False, False, False),
@@ -29,9 +34,8 @@ VARIANTS = {
     "bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference": (
         True, True, True, True
     ),
-    "bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference_erw_delayed": (
-        True, True, True, True
-    ),
+    HYDROGEN_DELAYED: (True, True, True, True),
+    FOUNDATION: (True, True, True, True),
     "bcr_erw_oae_liming_delayed": (True, True, True, False),
 }
 
@@ -113,6 +117,24 @@ def test_2034_comparison_preserves_baseline_and_electrochemical_rollout():
     )
     kiln = comparison.elements["lime_production_ccs"]
     assert kiln.max_diffusion_rate.default_value == pytest.approx(0.045)
+
+
+def test_foundation_only_overrides_oae_diffusion_rates():
+    config = DATA_PATH / "zen_europe_config.yaml"
+    variants = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    foundation_patch = variants.settings_patch(FOUNDATION)
+    parent = Settings.load_from_yaml(
+        config, patch=variants.settings_patch(HYDROGEN_DELAYED)
+    )
+    foundation = Settings.load_from_yaml(config, patch=foundation_patch)
+
+    expected = parent.model_dump()
+    for pathway in ("electrochemical_oae", "liming_oae"):
+        rate = "rollout_annual_diffusion_rate"
+        assert expected[pathway][rate] == 0.13
+        assert foundation_patch[pathway][rate] is None
+        expected[pathway][rate] = None
+    assert foundation.model_dump() == expected
 
 
 def test_selected_combined_variant_delays_only_erw(tmp_path):

@@ -19,6 +19,9 @@ settings:
     last_year: 2050
     interval_between_years: 4
 
+solver:
+  save_duals: true
+
 # settings that go into the energy_system folder
 energy_system:
   units:
