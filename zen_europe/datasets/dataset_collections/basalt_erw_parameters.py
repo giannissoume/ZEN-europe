@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any, cast
 
 import numpy as np
 import pandas as pd
 from zen_creator import Attribute, ConversionTechnology, DatasetCollection
 from zen_creator.datasets.datasets.metadata import SourceInformation
-from zen_creator.utils.settings import Settings
 
 from zen_europe.datasets.datasets.energy_system.worldbank_arable_land import (
     WorldBankArableLand,
@@ -20,6 +18,9 @@ from zen_europe.datasets.datasets.technology.beerling_basalt_removal import (
 )
 from zen_europe.datasets.datasets.technology.cobo_basalt_electricity import (
     CoboBasaltElectricity,
+)
+from zen_europe.datasets.datasets.technology.cobo_field_weathering import (
+    CoboFieldWeathering,
 )
 from zen_europe.datasets.datasets.technology.cobo_weathering_efficiency import (
     CoboWeatheringEfficiency,
@@ -33,6 +34,7 @@ from zen_europe.datasets.datasets.technology.dupla_basalt_accumulation import (
 from zen_europe.datasets.datasets.technology.netl_basalt_erw_costs import (
     NetlBasaltErwCosts,
 )
+from zen_europe.settings.basalt_erw import DELAYED_INTENSITY_UNIT
 from zen_europe.utils.constants import Constants
 
 
@@ -40,10 +42,6 @@ class BasaltErwParameters(DatasetCollection):
     """Convert basalt ERW source values to the model's mass-based units."""
 
     name = "basalt_erw_parameters"
-
-    def __init__(self, settings: Settings, source_path: Path | str):
-        self.settings = settings
-        super().__init__(source_path=source_path)
 
     def _get_data(self) -> dict[str, Any]:
         if self.source_path is None:
@@ -92,12 +90,10 @@ class BasaltErwParameters(DatasetCollection):
     def _inflation(self) -> ECBInflation:
         return cast(ECBInflation, self.data["ecb_inflation"])
 
-    def _usd_to_price_year_euro(self) -> float:
+    def _usd_to_price_year_euro(self, price_year: int) -> float:
         money_year = self._netl.get_money_year()
         return self._dollar2euro.get_dollar2euro(money_year) * (
-            self._inflation.get_inflation_rate(
-                money_year, self.settings.time.price_year
-            )
+            self._inflation.get_inflation_rate(money_year, price_year)
         )
 
     def electricity_gwh_per_tproduct(self) -> float:
@@ -153,11 +149,12 @@ class BasaltErwParameters(DatasetCollection):
         self, element: ConversionTechnology
     ) -> Attribute:
         """Freight and diesel inputs of application."""
+        delivery_km = element.settings.basalt_erw.delivery_km
         return element.conversion_factor.set_data(
             default_value=[
                 {
                     "truck_mileage": {
-                        "default_value": self.settings.basalt_erw.delivery_km,
+                        "default_value": delivery_km,
                         "unit": "tkm/tproduct",
                     }
                 },
@@ -171,7 +168,7 @@ class BasaltErwParameters(DatasetCollection):
             source=SourceInformation(
                 description=(
                     "Delivery is assumed to be "
-                    f"{self.settings.basalt_erw.delivery_km:g} km and is supplied "
+                    f"{delivery_km:g} km and is supplied "
                     "by the existing freight sector. Loading and spreading use the "
                     "Dalgaard et al. (2001), Table 2 manure-operation proxy of 0.6 "
                     "L diesel per tonne, converted at 10 kWh/L."
@@ -183,18 +180,32 @@ class BasaltErwParameters(DatasetCollection):
     def get_carbon_intensity_technology(
         self, element: ConversionTechnology
     ) -> Attribute:
-        """Fixed gross negative emissions of soil-applied basalt."""
+        """Use either immediate field credit or the delayed solver balance."""
+        cfg = element.settings.basalt_erw
+        if cfg.use_delayed_removal:
+            return element.carbon_intensity_technology.set_data(
+                default_value=0,
+                unit=DELAYED_INTENSITY_UNIT,
+                source=SourceInformation(
+                    description=(
+                        "Set direct credit to zero because the plugin credits uptake "
+                        "in basalt_removal_annual. Apply Cobo's field Base curve "
+                        f"at the model's {cfg.application_t_per_ha_year:g} t/ha/year "
+                        "cap. Credit starts in the year after spreading. The curve "
+                        "extrapolates beyond the field trial."
+                    ),
+                    metadata=CoboFieldWeathering(self.source_path).metadata,
+                ),
+            )
         return element.carbon_intensity_technology.set_data(
             default_value=-self.removal_tco2_per_t_basalt(),
             unit="ton/tproduct",
             source=SourceInformation(
                 description=(
-                    "Beerling et al. (2024) field potential of 10.5/200 tCO2/t "
-                    "is multiplied by the Cobo et al. (2026) efficiency of "
-                    "0.775, giving 0.0406875 tCO2/t. This combined proxy is "
-                    "credited immediately; subsequent uptake is not tracked. "
-                    "Operational emissions are accounted separately through "
-                    "the electricity, diesel and freight inputs."
+                    "Multiply Beerling et al.'s field uptake (10.5 tCO2 per "
+                    "200 t basalt) by Cobo et al.'s 0.775 efficiency factor. "
+                    "Credit 0.0406875 tCO2/t basalt at spreading. Electricity, "
+                    "diesel and freight emissions are accounted for separately."
                 ),
                 metadata=self.metadata,
             ),
@@ -206,7 +217,7 @@ class BasaltErwParameters(DatasetCollection):
         specific = (
             self._netl.get_total_plant_cost_usd()
             / capacity
-            * self._usd_to_price_year_euro()
+            * self._usd_to_price_year_euro(element.settings.time.price_year)
         )
         return element.capex_specific_conversion.set_data(
             default_value=specific,
@@ -229,7 +240,7 @@ class BasaltErwParameters(DatasetCollection):
         specific = (
             self._netl.get_fixed_opex_usd_per_year()
             / capacity
-            * self._usd_to_price_year_euro()
+            * self._usd_to_price_year_euro(element.settings.time.price_year)
         )
         return element.opex_specific_fixed.set_data(
             default_value=specific,
@@ -277,7 +288,8 @@ class BasaltErwParameters(DatasetCollection):
     def get_application_opex(self, element: ConversionTechnology) -> Attribute:
         """Non-fuel application-service cost."""
         cost = (
-            self._netl.get_application_cost_usd_per_t() * self._usd_to_price_year_euro()
+            self._netl.get_application_cost_usd_per_t()
+            * self._usd_to_price_year_euro(element.settings.time.price_year)
         )
         return element.opex_specific_variable.set_data(
             default_value=cost,
@@ -295,7 +307,9 @@ class BasaltErwParameters(DatasetCollection):
 
     def get_basalt_price_import(self, element) -> Attribute:
         """Purchase price of imported basalt."""
-        price = self._netl.get_rock_price_usd_per_t() * self._usd_to_price_year_euro()
+        price = self._netl.get_rock_price_usd_per_t() * self._usd_to_price_year_euro(
+            element.settings.time.price_year
+        )
         return element.price_import.set_data(
             default_value=price,
             unit="Euro/tproduct",
@@ -313,6 +327,7 @@ class BasaltErwParameters(DatasetCollection):
         self, element: ConversionTechnology
     ) -> Attribute:
         """Annual deployment proxy from eligible arable land and application rate."""
+        cfg = element.settings.basalt_erw
         nodes = list(element.model.config.system.set_nodes)
         arable_ha = self._arable.get_arable_land_ha(nodes)
         invalid = ~np.isfinite(arable_ha) | (arable_ha < 0)
@@ -323,8 +338,8 @@ class BasaltErwParameters(DatasetCollection):
             )
         limit = (
             arable_ha
-            * self.settings.basalt_erw.eligible_arable_fraction
-            * self.settings.basalt_erw.application_t_per_ha_year
+            * cfg.eligible_arable_fraction
+            * cfg.application_t_per_ha_year
             / Constants.HOURS_PER_YEAR
         )
         limit.name = "capacity_limit"
@@ -336,12 +351,12 @@ class BasaltErwParameters(DatasetCollection):
                 description=(
                     f"World Bank arable area ({self._arable.YEAR}) is multiplied by "
                     "an assumed allowance of "
-                    f"{self.settings.basalt_erw.application_t_per_ha_year:g} t/ha/year "
+                    f"{cfg.application_t_per_ha_year:g} t/ha/year "
                     "and divided by 8760. "
                     "The default loading is motivated by repeated-application "
                     "risks discussed by Dupla et al. (2023), not a demonstrated "
                     "soil or regulatory limit. The eligible arable fraction is "
-                    f"{self.settings.basalt_erw.eligible_arable_fraction:g}; "
+                    f"{cfg.eligible_arable_fraction:g}; "
                     "cumulative stocks are not tracked. Biochar has a separate "
                     "allowance on the same land."
                 ),

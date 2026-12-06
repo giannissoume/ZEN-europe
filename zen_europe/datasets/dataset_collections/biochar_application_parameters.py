@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any, cast
 
 import numpy as np
 from zen_creator import Attribute, ConversionTechnology, DatasetCollection
 from zen_creator.datasets.datasets.metadata import SourceInformation
-from zen_creator.utils.settings import Settings
 
 from zen_europe.datasets.datasets.energy_system.worldbank_arable_land import (
     WorldBankArableLand,
@@ -37,10 +35,6 @@ class BiocharApplicationParameters(DatasetCollection):
 
     name = "biochar_application_parameters"
     CO2_PER_CARBON = 44 / 12
-
-    def __init__(self, settings: Settings, source_path: Path | str):
-        self.settings = settings
-        super().__init__(source_path=source_path)
 
     def _get_data(self) -> dict[str, Any]:
         if self.source_path is None:
@@ -102,11 +96,11 @@ class BiocharApplicationParameters(DatasetCollection):
         )
         return stored_co2_per_ton / self._biochar_mwh_per_ton
 
-    def cost_eur_per_mwh_biochar(self) -> float:
+    def cost_eur_per_mwh_biochar(self, price_year: int) -> float:
         """Inflated non-fuel service cost, Euro per MWh of dry biochar."""
         inflation = self._ecb.get_inflation_rate(
             base_year=self._teichmann.get_cost_year(),
-            target_year=self.settings.time.price_year,
+            target_year=price_year,
         )
         return (
             self._teichmann.get_cost_eur_per_ton()
@@ -116,6 +110,7 @@ class BiocharApplicationParameters(DatasetCollection):
 
     def get_conversion_factor(self, element: ConversionTechnology) -> Attribute:
         """Field diesel and regional freight per unit of applied dry biochar."""
+        delivery_km = element.settings.biochar_cdr.delivery_km
         return element.conversion_factor.set_data(
             default_value=[
                 {
@@ -126,18 +121,17 @@ class BiocharApplicationParameters(DatasetCollection):
                 },
                 {
                     "truck_mileage": {
-                        "default_value": self.settings.biochar_cdr.delivery_km
-                        / self._biochar_mwh_per_ton,
+                        "default_value": delivery_km / self._biochar_mwh_per_ton,
                         "unit": "tkm/MWh",
                     }
                 },
             ],
             source=SourceInformation(
                 description=(
-                    "Dalgaard et al. (2001), Table 2 manure loading and spreading "
-                    "is used as a proxy at 0.6 L diesel/t dry biochar. Delivery is "
-                    f"assumed to be {self.settings.biochar_cdr.delivery_km:g} km, "
-                    "supplied by the existing freight sector. "
+                    "Use manure loading and spreading from Dalgaard et al. (2001), "
+                    "Table 2, as a proxy of 0.6 L diesel per tonne of dry biochar. "
+                    "Use the existing freight sector and assume a delivery "
+                    f"distance of {delivery_km:g} km. "
                     "Inputs are converted to the biochar reference using 10 kWh/L "
                     "diesel and 25 GJ/t biochar."
                 ),
@@ -154,10 +148,10 @@ class BiocharApplicationParameters(DatasetCollection):
             unit="ton/MWh",
             source=SourceInformation(
                 description=(
-                    "Eurofins organic carbon of 0.75 times IPCC 100-year retention "
-                    "of 0.80 times 44/12 gives 2.2 tCO2/t dry biochar. "
-                    "Medium-temperature pyrolysis is assumed. The credit is "
-                    "converted at 25 GJ/t and assigned only to soil application."
+                    "Multiply the Eurofins organic carbon fraction (0.75) by IPCC "
+                    "100-year retention (0.80 for medium-temperature pyrolysis) "
+                    "and 44/12 to obtain 2.2 tCO2/t dry biochar. Convert at 25 GJ/t. "
+                    "Credit only soil application."
                 ),
                 metadata=self.metadata,
             ),
@@ -166,16 +160,14 @@ class BiocharApplicationParameters(DatasetCollection):
     def get_opex_specific_variable(self, element: ConversionTechnology) -> Attribute:
         """Non-fuel application-service cost."""
         return element.opex_specific_variable.set_data(
-            default_value=self.cost_eur_per_mwh_biochar(),
+            default_value=self.cost_eur_per_mwh_biochar(element.settings.time.price_year),
             unit="Euro/MWh",
             source=SourceInformation(
                 description=(
-                    "Teichmann (2015), Table 34 gives 6.23 Euro/t (2012), used here "
-                    "as an assumed non-fuel application-cost proxy per dry tonne. "
-                    "Costs are "
-                    "adjusted to the model price year with ECB inflation and "
-                    "converted at 25 GJ/t. Diesel and delivery are accounted "
-                    "separately; incorporation uses routine tillage."
+                    "Use 6.23 EUR2012/t dry biochar from Teichmann (2015), Table 34, "
+                    "as a non-fuel spreading cost proxy. Adjust with ECB inflation "
+                    "and convert at 25 GJ/t. Account for diesel and delivery "
+                    "separately. Assume routine tillage incorporates the biochar."
                 ),
                 metadata=self.metadata,
             ),
@@ -183,13 +175,14 @@ class BiocharApplicationParameters(DatasetCollection):
 
     def get_capacity_limit(self, element: ConversionTechnology) -> Attribute:
         """Annualized land ceiling expressed in biochar-reference MW."""
+        cfg = element.settings.biochar_cdr
         land = cast(WorldBankArableLand, self.data["worldbank_arable_land"])
         allowance = cast(
             EuBiocharApplicationLimit, self.data["eu_biochar_application_limit"]
         )
         annual_t_per_ha = (
             allowance.get_cumulative_limit_t_per_ha()
-            / self.settings.biochar_cdr.deployment_period_years
+            / cfg.deployment_period_years
         )
         nodes = list(element.model.config.system.set_nodes)
         arable_ha = land.get_arable_land_ha(nodes)
@@ -201,7 +194,7 @@ class BiocharApplicationParameters(DatasetCollection):
             )
         limit = (
             arable_ha
-            * self.settings.biochar_cdr.eligible_arable_fraction
+            * cfg.eligible_arable_fraction
             * annual_t_per_ha
             * self._biochar_mwh_per_ton
             / Constants.HOURS_PER_YEAR
@@ -213,16 +206,15 @@ class BiocharApplicationParameters(DatasetCollection):
             unit="MW",
             source=SourceInformation(
                 description=(
-                    "The EU cumulative certification benchmark of 50 t/ha is "
-                    "annualized over an assumed fixed "
-                    f"{self.settings.biochar_cdr.deployment_period_years:g}-year "
-                    "programme and multiplied by World Bank "
-                    f"arable area ({land.YEAR}) and an eligible fraction of "
-                    f"{self.settings.biochar_cdr.eligible_arable_fraction:g}, "
-                    "including in non-EU countries. Historical applications "
-                    "are zero. The allowance is converted at 25 GJ/t and 8760 h/year."
-                    "Cumulative stocks are not tracked; ERW has a separate"
-                    "allowance on the same land."
+                    "Divide the EU cumulative certification benchmark of 50 t/ha "
+                    "by the assumed fixed "
+                    f"{cfg.deployment_period_years:g}-year "
+                    "spreading period. Apply the annual rate to World Bank arable "
+                    f"land ({land.YEAR}), with an eligible fraction of "
+                    f"{cfg.eligible_arable_fraction:g} at "
+                    "all nodes. Convert at 25 GJ/t and 8760 h/year. Apply the "
+                    "limit independently each year. Assume zero previous "
+                    "spreading and a separate land allowance for ERW."
                 ),
                 metadata=self.metadata,
             ),

@@ -31,7 +31,9 @@ class Case:
     fuel_cell_mw: float = 0
 
 
-def build(case: Case, work: Path) -> Path:
+def build(
+    case: Case, work: Path, *, nodes=None, settings_patch=None, configure=None
+) -> Path:
     import pandas as pd
     import yaml
     from zen_creator import AssumptionInformation, Model
@@ -45,13 +47,19 @@ def build(case: Case, work: Path) -> Path:
     config = yaml.safe_load((DATA_PATH / "zen_europe_config.yaml").read_text())
     config["source_path"] = str(DATA_PATH / "raw_data")
     first, *rest = case.years
+    nodes = list(nodes or (case.node,))
     config["settings"] = {
         "time": {
             "reference_year": first,
             "last_year": case.years[-1],
             "interval_between_years": rest[0] - first if rest else 1,
         },
-        "region": {"set_nodes": [case.node]},
+        "region": {"set_nodes": nodes},
+        "electrochemical_oae": {
+            "first_available_year": 2030,
+            "reference_carrier": "olivine",
+            "regional_rollout_tco2_per_year": None,
+        },
         "investment": {"use_diffusion_rates": False, "use_construction_times": False},
         "structure": {
             "energy_system": "",
@@ -63,6 +71,8 @@ def build(case: Case, work: Path) -> Path:
             ),
         },
     }
+    for category, values in (settings_patch or {}).items():
+        config["settings"].setdefault(category, {}).update(values)
     config["system"] = {
         "total_hours_per_year": HOURS,
         "unaggregated_time_steps_per_year": HOURS,
@@ -80,9 +90,7 @@ def build(case: Case, work: Path) -> Path:
     model.name = case.name
     model.output_folder = work / "generated"
     model.energy_system.set_nodes.set_data(
-        df=pd.DataFrame(
-            {"lon": [8.2], "lat": [50.0]}, index=pd.Index([case.node], name="node")
-        ),
+        df=pd.DataFrame({"lon": 8.2, "lat": 50.0}, index=pd.Index(nodes, name="node")),
         source=source,
     )
     model.energy_system.set_edges.set_data(
@@ -129,6 +137,8 @@ def build(case: Case, work: Path) -> Path:
         )
         sink.min_full_load_hours_fraction.set_data(default_value=1, source=source)
     model.build()
+    if configure is not None:
+        configure(model, source)
     model.write()
     for subset in (
         "set_conversion_technologies",
@@ -140,6 +150,34 @@ def build(case: Case, work: Path) -> Path:
             parents=True, exist_ok=True
         )
     return model.output_path
+
+
+def solve(dataset: Path, work: Path, solver_cli: Path, *, infeasible=False) -> Path:
+    """Run the standard CLI and return the result directory."""
+    result = work / "solved"
+    result.mkdir(parents=True, exist_ok=True)
+    completed = subprocess.run(
+        [
+            str(solver_cli),
+            "--config",
+            str(dataset.parent / "config.yaml"),
+            "--dataset",
+            str(dataset),
+            "--folder_output",
+            str(result),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    log = completed.stdout + completed.stderr
+    (work / "solve.log").write_text(log)
+    if infeasible:
+        assert "Optimization: infeasible" in log, log[-6000:]
+        assert "infeasible_or_unbounded" not in log, log[-6000:]
+    else:
+        assert completed.returncode == 0, log[-6000:]
+        assert re.search(r"Model status\s*:\s*Optimal", log), log[-6000:]
+    return result / dataset.name
 
 
 def main():
@@ -164,36 +202,16 @@ def main():
     for case in cases:
         work = args.output.resolve() / case.name
         dataset = build(case, work)
-        result = work / "solved"
-        result.mkdir(parents=True, exist_ok=True)
-        completed = subprocess.run(
-            [
-                str(args.solver_cli),
-                "--config",
-                str(dataset.parent / "config.yaml"),
-                "--dataset",
-                str(dataset),
-                "--folder_output",
-                str(result),
-            ],
-            capture_output=True,
-            text=True,
-        )
-        log = completed.stdout + completed.stderr
-        (work / "solve.log").write_text(log)
+        result = solve(dataset, work, args.solver_cli, infeasible=case.infeasible)
         if case.infeasible:
-            assert "Optimization: infeasible" in log, log[-6000:]
-            assert "infeasible_or_unbounded" not in log, log[-6000:]
             print(f"{case.name}: infeasible", flush=True)
             continue
-        assert completed.returncode == 0, log[-6000:]
-        assert re.search(r"Model status\s*:\s*Optimal", log), log[-6000:]
         payload = work / "check.json"
         payload.write_text(
             json.dumps(
                 {
                     "case": asdict(case),
-                    "result": str(result / case.name),
+                    "result": str(result),
                     "source": str(DATA_PATH / "raw_data"),
                 }
             )

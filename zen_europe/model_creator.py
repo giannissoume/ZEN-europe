@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import yaml
 from zen_creator import Model
 from zen_creator.utils.settings import ModelSet, Settings
 
@@ -15,13 +16,56 @@ from .elements.sectors import ElectricitySector  # noqa: F401
 from .elements.storage_technologies import PumpedHydro  # noqa: F401
 from .elements.transport_technologies import PowerLine  # noqa: F401
 from .global_scenarios import define_global_scenarios
+from .settings.basalt_erw import DELAYED_ERW_PLUGIN
 from .settings.cache import set_active_cache_settings
+from .settings.liming_oae import DELAYED_LIMING_PLUGIN
 
 # the data folder of the repository, which holds the configuration, the models
 # file, the raw data and the generated datasets
 DATA_PATH = Path(__file__).resolve().parent.parent / "data"
 DEFAULT_CONFIG_PATH = DATA_PATH / "zen_europe_config.yaml"
 DEFAULT_OUTPUT_PATH = Path("data") / "created_models"
+
+
+class ZenEuropeModel(Model):
+    """Write a dataset-specific solver config for delayed uptake."""
+
+    @property
+    def _uses_delayed_uptake(self) -> bool:
+        return bool(
+            {DELAYED_ERW_PLUGIN, DELAYED_LIMING_PLUGIN} & self.config.plugins.keys()
+        )
+
+    def _check_generation_config_location(self) -> None:
+        source = self.config.loaded_from
+        if source is not None and source.is_relative_to(self.output_path.resolve()):
+            raise ValueError(
+                f"Writing the delayed dataset to {self.output_path} would replace "
+                f"its generation configuration at {source}. "
+                "Choose another output folder."
+            )
+
+    def write(self) -> None:
+        """Protect the generation config before replacing a delayed dataset."""
+        if self._uses_delayed_uptake:
+            self._check_generation_config_location()
+        super().write()
+
+    def write_config_file(self) -> None:
+        """Keep the paired config beside the delayed inputs, including under --all."""
+        if not self._uses_delayed_uptake:
+            super().write_config_file()
+            return
+
+        self._check_generation_config_location()
+        config = {
+            "analysis": self.config.analysis.model_dump(exclude_unset=True)
+            | {"dataset": "."},
+            "solver": self.config.solver.model_dump(exclude_unset=True),
+            "plugins": self.config.plugins,
+        }
+        with (self.output_path / "config.yaml").open("w", encoding="utf-8") as out:
+            yaml.safe_dump(config, out, sort_keys=False)
 
 
 def default_models_path(config: Path | str) -> Path:
@@ -66,7 +110,19 @@ def create_model(
     model_settings = Settings.load_from_yaml(config, patch=patch)
     resolved_output_folder = output_folder or model_settings.output.path
 
-    model = Model.from_config(config, settings=model_settings)
+    model = ZenEuropeModel.from_config(config, settings=model_settings)
+    if model_settings.basalt_erw.use_delayed_removal:
+        if "basalt_application" not in model.conversion_technologies:
+            raise ValueError("Delayed ERW requires the basalt_application technology.")
+        if model.config.system.use_rolling_horizon:
+            raise ValueError("Delayed ERW requires a solve with the full horizon.")
+    if model_settings.liming_oae.use_delayed_uptake:
+        if "lime_ocean_application" not in model.conversion_technologies:
+            raise ValueError(
+                "Delayed liming requires the lime_ocean_application technology."
+            )
+        if model.config.system.use_rolling_horizon:
+            raise ValueError("Delayed liming requires a solve with the full horizon.")
     set_active_cache_settings(model.settings.cache)
     model.output_folder = Path(resolved_output_folder)
     model.name = name

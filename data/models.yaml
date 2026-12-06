@@ -1,7 +1,6 @@
-# Combinations of the three added CDR pathways. All retain pyrolysis and
-# biochar-to-hard-coal fuel substitution. baseline disables their application
-# routes; existing baseline technologies (including DAC and CCS) are retained.
-# This control is not the original pre-BCR pyrolysis representation.
+# The four CDR pathways are available in standalone and combined variants.
+# The baseline retains pyrolysis, biochar-to-hard-coal substitution, DAC and CCS.
+# It leaves both biochar soil application and the other added pathways disabled.
 models:
   baseline:
     settings:
@@ -57,6 +56,8 @@ models:
   oae_only:
     extends: baseline
     settings:
+      liming_oae:
+        first_available_year: null
       structure:
         set_sectors:
           - electricity
@@ -92,6 +93,8 @@ models:
   erw_oae:
     extends: baseline
     settings:
+      liming_oae:
+        first_available_year: null
       structure:
         set_sectors:
           - electricity
@@ -122,6 +125,10 @@ models:
   electrochemical_oae_only:
     extends: baseline
     settings:
+      electrochemical_oae:
+        first_available_year: 2030
+        reference_carrier: olivine
+        regional_rollout_tco2_per_year: null
       structure:
         set_sectors:
           - electricity
@@ -145,6 +152,10 @@ models:
   bcr_erw_oae_electrochemical:
     extends: bcr_erw_oae
     settings:
+      electrochemical_oae:
+        first_available_year: 2030
+        reference_carrier: olivine
+        regional_rollout_tco2_per_year: null
       structure:
         set_sectors:
           - electricity
@@ -166,3 +177,46 @@ models:
           - basalt_erw
           - liming_oae
           - electrochemical_oae
+
+  bcr_erw_oae_electrochemical_rollout:
+    extends: bcr_erw_oae_electrochemical
+    settings:
+      electrochemical_oae:
+        regional_rollout_tco2_per_year: 100000
+
+  bcr_erw_oae_electrochemical_rollout_2034:
+    extends: bcr_erw_oae_electrochemical_rollout
+    settings:
+      electrochemical_oae:
+        first_available_year: 2034
+      liming_oae:
+        first_available_year: 2034
+        rollout_kilns_per_four_years: 2
+        rollout_annual_diffusion_rate: 0.045
+
+  bcr_erw_oae_electrochemical_rollout_2034_erw_delayed:
+    extends: bcr_erw_oae_electrochemical_rollout_2034
+    settings:
+      basalt_erw:
+        use_delayed_removal: true
+
+  bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference:
+    extends: bcr_erw_oae_electrochemical_rollout_2034
+    settings:
+      electrochemical_oae:
+        reference_carrier: hydrogen
+        regional_rollout_tco2_per_year: 0
+      liming_oae:
+        rollout_annual_diffusion_rate: 0.13
+
+  bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference_erw_delayed:
+    extends: bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference
+    settings:
+      basalt_erw:
+        use_delayed_removal: true
+
+  bcr_erw_oae_liming_delayed:
+    extends: bcr_erw_oae
+    settings:
+      liming_oae:
+        use_delayed_uptake: true

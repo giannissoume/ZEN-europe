@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 import yaml
-from zen_creator import AssumptionInformation, Dataset, DatasetCollection, Model
+from zen_creator import AssumptionInformation, Dataset, DatasetCollection
 from zen_creator.elements.carriers.carrier import GenericCarrier
 from zen_creator.elements.conversion_technologies.conversion_technology import (
     GenericConversionTechnology,
@@ -24,7 +24,7 @@ from zen_europe.datasets.dataset_collections.liming_oae_parameters import (
     LimingOaeParameters,
 )
 from zen_europe.elements.conversion_technologies.carbon_storage import CarbonStorage
-from zen_europe.model_creator import DATA_PATH
+from zen_europe.model_creator import DATA_PATH, ZenEuropeModel
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -45,32 +45,47 @@ def build(
     above_limit=False,
     application=True,
     gas_route="fossil",
+    nodes=None,
+    years=(2026,),
+    operating_steps=1,
+    settings_patch=None,
+    configure=None,
 ):
     Dataset._registries.clear()
     DatasetCollection._registries.clear()
     config = yaml.safe_load((DATA_PATH / "zen_europe_config.yaml").read_text())
     config["source_path"] = str(DATA_PATH / "raw_data")
+    nodes = list(nodes or (node,))
+    first = years[0]
     config["settings"] = {
         "time": {
-            "reference_year": 2026,
-            "last_year": 2026,
-            "interval_between_years": 1,
+            "reference_year": first,
+            "last_year": years[-1],
+            "interval_between_years": years[1] - first if len(years) > 1 else 1,
         },
-        "region": {"set_nodes": [node]},
+        "region": {"set_nodes": nodes},
+        "liming_oae": {"first_available_year": None},
         "structure": {
             "energy_system": "",
             "set_sectors": [],
-            "set_carriers": ["limestone", "hydrated_lime", "carbon"],
+            "set_carriers": [
+                "limestone",
+                "hydrated_lime",
+                "hydrated_lime_for_application",
+                "carbon",
+            ],
             "set_conversion_technologies": (
-                ["lime_production_ccs"]
+                ["lime_production_ccs", "lime_to_application"]
                 + (["lime_ocean_application"] if application else [])
             ),
         },
     }
+    for category, values in (settings_patch or {}).items():
+        config["settings"].setdefault(category, {}).update(values)
     config["system"] = {
         "total_hours_per_year": 8760,
         "unaggregated_time_steps_per_year": 8760,
-        "aggregated_time_steps_per_year": 1,
+        "aggregated_time_steps_per_year": operating_steps,
         "conduct_time_series_aggregation": True,
         "use_rolling_horizon": False,
     }
@@ -80,17 +95,15 @@ def build(
         "save_parameters": True,
         "solver_options": {"DualReductions": 0, "Threads": 2},
     }
-    config["analysis"] = {"overwrite_output": True, "earliest_year_of_data": 2026}
+    config["analysis"] = {"overwrite_output": True, "earliest_year_of_data": first}
     path = OUTPUT / "generation" / (name + ".yaml")
     write_yaml(path, config)
-    model = Model.from_config(path)
+    model = ZenEuropeModel.from_config(path)
     model.name = name
     model.output_folder = OUTPUT / "generation"
     source = AssumptionInformation(description="Synthetic small OAE test boundary.")
     model.energy_system.set_nodes.set_data(
-        df=pd.DataFrame(
-            {"lon": [8.2], "lat": [50.0]}, index=pd.Index([node], name="node")
-        ),
+        df=pd.DataFrame({"lon": 8.2, "lat": 50.0}, index=pd.Index(nodes, name="node")),
         source=source,
     )
     model.energy_system.set_edges.set_data(
@@ -171,16 +184,18 @@ def build(
             default_value=0, unit="GW", source=source
         )
     model.build()
-    p = LimingOaeParameters(model.settings, model.source_path)
+    p = LimingOaeParameters(model.source_path)
+    cfg = model.settings.liming_oae
+    price_year = model.settings.time.price_year
     coeff = p.get_production_coefficients()
     coeff.update(
         removal=p.get_removal_tco2_per_t(),
-        diesel=p.get_application_diesel_gwh_per_t(),
+        diesel=p.get_application_diesel_gwh_per_t(cfg),
         process=0.786 / (74.1 / 56.08),
         gas_ci=gas_ci,
-        production_fixed_opex=p.get_capex_euro_per_tph() * 0.025,
+        production_fixed_opex=p.get_capex_euro_per_tph(price_year) * 0.025,
         production_variable_opex=p.get_water_m3_per_t() * 6,
-        application_variable_opex=p.get_application_euro_per_t(),
+        application_variable_opex=p.get_application_euro_per_t(cfg, price_year),
     )
     app = model.elements.get("lime_ocean_application")
     if force and app is not None:
@@ -198,6 +213,8 @@ def build(
         storage=storage,
         application=application,
     )
+    if configure is not None:
+        configure(model, source, coeff)
     model.write()
     for subset in (
         "set_storage_technologies",
@@ -208,15 +225,17 @@ def build(
     return model.output_path, coeff
 
 
-def solve(dataset, coeff, *, infeasible=False):
-    executable = ROOT.parent / ".conda/zen-solve/bin/zen-garden"
+def solve_dataset(dataset, *, infeasible=False, executable=None):
+    executable = executable or ROOT.parent / ".conda/zen-solve/bin/zen-garden"
     result = OUTPUT / "solves" / dataset.name
     result.parent.mkdir(parents=True, exist_ok=True)
+    paired = dataset / "config.yaml"
+    config = paired if paired.is_file() else dataset.parent / "config.yaml"
     completed = subprocess.run(
         [
             str(executable),
             "--config",
-            str(dataset.parent / "config.yaml"),
+            str(config),
             "--dataset",
             str(dataset),
             "--folder_output",
@@ -231,11 +250,18 @@ def solve(dataset, coeff, *, infeasible=False):
         assert (
             "Optimization: infeasible" in log and "infeasible_or_unbounded" not in log
         ), log[-5000:]
-        return {"case": dataset.name, "condition": "infeasible"}
+        return None
     assert completed.returncode == 0, log[-5000:]
     saved = result / dataset.name
     bench = json.loads((saved / "benchmarking.json").read_text())
     assert bench["solver_status"] == 2, bench
+    return saved
+
+
+def solve(dataset, coeff, *, infeasible=False):
+    saved = solve_dataset(dataset, infeasible=infeasible)
+    if infeasible:
+        return {"case": dataset.name, "condition": "infeasible"}
     payload = OUTPUT / (dataset.name + "-check.json")
     payload.write_text(json.dumps(dict(result=str(saved), coefficients=coeff)))
     check = subprocess.run(

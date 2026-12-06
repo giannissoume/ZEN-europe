@@ -27,10 +27,15 @@ DEFAULTS = {
         "delivery_km": 100,
         "eligible_arable_fraction": 1,
         "application_t_per_ha_year": 20,
+        "use_delayed_removal": False,
     },
     "liming_oae": {
         "delivery_km": 100,
         "eligible_area_fraction": 1,
+        "first_available_year": 2034,
+        "rollout_kilns_per_four_years": None,
+        "rollout_annual_diffusion_rate": 0.13,
+        "use_delayed_uptake": False,
         "production_max_load": 0.95,
         "limestone_euro_per_t": 20,
         "water_euro_per_m3": 6,
@@ -299,6 +304,7 @@ def test_variant_overrides_base_config_and_preserves_other_fields(tmp_path):
     assert model.settings.basalt_erw.model_dump() == {
         "delivery_km": 250,
         "application_t_per_ha_year": 12,
+        "use_delayed_removal": False,
         "eligible_arable_fraction": 0.5,
     }
 
@@ -322,7 +328,8 @@ def test_nonfinite_assumptions_fail_during_loading(
 def test_custom_cdr_example_inherits_european_model(tmp_path):
     """Add the example only to a temporary copy of the established variants."""
     original = yaml.safe_load((DATA_PATH / "models.yaml").read_text())
-    original["models"].update(yaml.safe_load("""
+    original["models"].update(
+        yaml.safe_load("""
 custom_cdr:
   extends: bcr_erw
   settings:
@@ -334,7 +341,8 @@ custom_cdr:
       delivery_km: 200
       eligible_arable_fraction: 0.5
       application_t_per_ha_year: 10
-"""))
+""")
+    )
     models_path = tmp_path / "models.yaml"
     models_path.write_text(yaml.safe_dump(original))
     variants = ModelSet.load_from_yaml(models_path)
@@ -352,6 +360,7 @@ custom_cdr:
         "delivery_km": 200,
         "eligible_arable_fraction": 0.5,
         "application_t_per_ha_year": 10,
+        "use_delayed_removal": False,
     }
     parent_model = Model.from_config(config, settings=parent)
     child_model = Model.from_config(config, settings=child)
@@ -372,6 +381,10 @@ def test_oae_finite_overrides_and_permitted_zeros(tmp_path, location):
     overrides = {
         "delivery_km": 0,
         "eligible_area_fraction": 0,
+        "first_available_year": 2034,
+        "rollout_kilns_per_four_years": 0,
+        "rollout_annual_diffusion_rate": 0.03,
+        "use_delayed_uptake": True,
         "production_max_load": 0.9,
         "limestone_euro_per_t": 0,
         "water_euro_per_m3": 0,

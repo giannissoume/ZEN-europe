@@ -31,13 +31,16 @@ def factors(plant):
 def variant(name, **settings_patch):
     config = DATA_PATH / "zen_europe_config.yaml"
     models = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
-    settings = Settings.load_from_yaml(
-        config, patch=models.settings_patch(name) | settings_patch
-    )
+    patch = models.settings_patch(name)
+    for category, values in settings_patch.items():
+        patch[category] = patch.get(category, {}) | values
+    settings = Settings.load_from_yaml(config, patch=patch)
     return Model.from_config(config, settings=settings)
 
 
 def test_operating_package_and_carrier_boundary(model):
+    model.settings.electrochemical_oae.reference_carrier = "olivine"
+    model.settings.electrochemical_oae.regional_rollout_tco2_per_year = None
     plant = SeawaterMineralization(model)
     rock = Olivine(model)
     cf = factors(plant)
@@ -67,6 +70,7 @@ def test_operating_package_and_carrier_boundary(model):
     assert plant.capacity_investment_existing.default_value == 0
     assert plant.construction_time.default_value == 0
     assert plant.max_diffusion_rate.default_value == inf
+    assert plant.capacity_addition_unbounded.default_value == 0
     assert plant.opex_specific_variable.default_value == 0
     assert rock.availability_import.default_value == inf
     assert rock.availability_import_yearly.default_value == inf
@@ -77,6 +81,8 @@ def test_operating_package_and_carrier_boundary(model):
 
 
 def test_costs_and_price_years(model):
+    model.settings.electrochemical_oae.reference_carrier = "olivine"
+    model.settings.electrochemical_oae.regional_rollout_tco2_per_year = None
     p = ElectrochemicalOaeParameters(model.source_path)
     annual_rock = 150000
     nameplate = annual_rock / (8760 * 0.90)
@@ -140,8 +146,12 @@ def test_configured_assumptions_are_local_to_each_model():
 @pytest.mark.parametrize(
     "field,value",
     [
+        ("reference_carrier", "electricity"),
         ("first_available_year", 0),
         ("plant_lifetime_years", 0),
+        ("regional_rollout_tco2_per_year", -1),
+        ("regional_rollout_tco2_per_year", inf),
+        ("regional_rollout_tco2_per_year", float("nan")),
         ("assumed_cost_year", 0),
         ("delivery_km", -1),
         ("delivery_km", inf),
@@ -161,8 +171,10 @@ def test_invalid_settings(field, value):
 
 def test_28_node_capacity_and_existing_hydrogen_references():
     assert ElectrochemicalOaeSettings().model_dump() == {
+        "reference_carrier": "hydrogen",
         "delivery_km": 100,
-        "first_available_year": 2030,
+        "first_available_year": 2034,
+        "regional_rollout_tco2_per_year": 0,
         "plant_lifetime_years": 20,
         "assumed_cost_year": 2025,
         "discharge_loss_fraction": 0,
@@ -187,3 +199,96 @@ def test_28_node_capacity_and_existing_hydrogen_references():
         "hydrogen"
     ]
     assert plant.reference_carrier.default_value == ["olivine"]
+
+
+ROLLOUT_VARIANT = "bcr_erw_oae_electrochemical_rollout"
+
+
+def test_rollout_variant_changes_only_electrochemical_deployment():
+    control = variant("bcr_erw_oae_electrochemical")
+    rollout = variant(ROLLOUT_VARIANT)
+    assert control.settings.model_dump(exclude={"electrochemical_oae"}) == (
+        rollout.settings.model_dump(exclude={"electrochemical_oae"})
+    )
+    assert control.elements.keys() == rollout.elements.keys()
+    plant = rollout.elements["seawater_mineralization"]
+    assert plant.max_diffusion_rate.default_value == 0.13
+    assert plant.max_diffusion_rate.default_value == (
+        rollout.elements["electrolysis"].max_diffusion_rate.default_value
+    )
+    assert plant.capacity_addition_unbounded.unit == "tproduct/h"
+    assert plant.capacity_addition_unbounded.default_value == pytest.approx(
+        100_000 * 1.5 / (8760 * 0.90 * 28)
+    )
+    original = control.elements[plant.name]
+    for name in (
+        "capacity_existing",
+        "capacity_investment_existing",
+        "reference_carrier",
+        "capex_specific_conversion",
+        "opex_specific_fixed",
+        "opex_specific_variable",
+        "conversion_factor",
+        "carbon_intensity_technology",
+        "max_load",
+        "lifetime",
+    ):
+        assert (
+            plant.attributes[name].default_value
+            == original.attributes[name].default_value
+        )
+    assert plant.capacity_limit.df.equals(original.capacity_limit.df)
+
+
+def test_rollout_follows_global_diffusion_switch():
+    disabled = variant(ROLLOUT_VARIANT, investment={"use_diffusion_rates": False})
+    plant = disabled.elements["seawater_mineralization"]
+    assert plant.max_diffusion_rate.default_value == inf
+    assert plant.capacity_addition_unbounded.default_value == 0
+
+
+def test_rollout_requires_global_only_diffusion():
+    finite = variant(ROLLOUT_VARIANT, investment={"use_inf_spillover_rate": False})
+    with pytest.raises(ValueError, match="requires investment.use_inf_spillover_rate"):
+        _ = finite.elements["seawater_mineralization"].max_diffusion_rate.default_value
+
+
+def test_hydrogen_reference_inheritance_and_overrides():
+    control_name = "bcr_erw_oae_electrochemical_rollout_2034"
+    control = variant(control_name)
+    alternative = variant(f"{control_name}_hydrogen_reference")
+    exclude = {"electrochemical_oae", "liming_oae"}
+    assert control.settings.model_dump(exclude=exclude) == (
+        alternative.settings.model_dump(exclude=exclude)
+    )
+    assert alternative.settings.liming_oae.rollout_annual_diffusion_rate == 0.13
+    assert control.settings.liming_oae.rollout_annual_diffusion_rate == 0.045
+    delayed = variant(f"{control_name}_hydrogen_reference_erw_delayed")
+    assert delayed.settings.basalt_erw.use_delayed_removal
+    assert not delayed.settings.liming_oae.use_delayed_uptake
+    assert delayed.settings.model_dump(exclude={"basalt_erw"}) == (
+        alternative.settings.model_dump(exclude={"basalt_erw"})
+    )
+    assert not alternative.settings.liming_oae.use_delayed_uptake
+    assert not alternative.settings.basalt_erw.use_delayed_removal
+    electrochemical = alternative.settings.electrochemical_oae
+    assert electrochemical.first_available_year == 2034
+    assert electrochemical.regional_rollout_tco2_per_year == 0
+    electrochemical.delivery_km = 75
+    electrochemical.discharge_loss_fraction = 0.2
+    plant = SeawaterMineralization(alternative)
+    rock = Olivine(alternative)
+    assert plant.reference_carrier.default_value == ["hydrogen"]
+    assert plant.output_carrier.default_value == ["hydrogen"]
+    assert plant.power_unit == "MW"
+    assert plant.max_load.default_value == 0.9
+    assert plant.lifetime.default_value == 20
+    assert plant.capacity_addition_unbounded.default_value == 0
+    assert plant.max_diffusion_rate.default_value == 0.13
+    assert factors(plant)["truck_mileage"] == (pytest.approx(75 / 0.6216), "tkm/MWh")
+    assert plant.carbon_intensity_technology.default_value == pytest.approx(
+        -0.8 * 100_000 / 93_240
+    )
+    assert (
+        rock.price_import.default_value == Olivine(control).price_import.default_value
+    )

@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 
 class BasaltApplication(ConversionTechnology):
-    """Terminal application of ground basalt with a fixed removal credit."""
+    """Terminal application of ground basalt with configurable removal accounting."""
 
     name: str = "basalt_application"
 
@@ -23,7 +23,7 @@ class BasaltApplication(ConversionTechnology):
         super().__init__(model=model, power_unit=power_unit)
 
     def _parameters(self) -> BasaltErwParameters:
-        return BasaltErwParameters(settings=self.settings, source_path=self.source_path)
+        return BasaltErwParameters(self.source_path)
 
     def _set_reference_carrier(self) -> Attribute:
         """Set the reference carrier to applied ground basalt."""
@@ -48,7 +48,7 @@ class BasaltApplication(ConversionTechnology):
         return self._parameters().get_application_conversion_factor(self)
 
     def _set_carbon_intensity_technology(self) -> Attribute:
-        """Credit the fixed gross field-programme removal ratio."""
+        """Select immediate credit or delayed accounting."""
         return self._parameters().get_carbon_intensity_technology(self)
 
     def _set_construction_time(self) -> Attribute:
@@ -58,8 +58,7 @@ class BasaltApplication(ConversionTechnology):
             default_value=0,
             source=AssumptionInformation(
                 description=(
-                    "No separate construction time is assigned to basalt "
-                    "application."
+                    "No separate construction time is assigned to basalt application."
                 ),
             ),
         )

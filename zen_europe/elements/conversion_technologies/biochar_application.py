@@ -21,9 +21,7 @@ class BiocharApplication(ConversionTechnology):
         super().__init__(model=model, power_unit=power_unit)
 
     def _parameters(self) -> BiocharApplicationParameters:
-        return BiocharApplicationParameters(
-            settings=self.settings, source_path=self.source_path
-        )
+        return BiocharApplicationParameters(self.source_path)
 
     def _set_reference_carrier(self) -> Attribute:
         """Separate service capacity from the pyrolysis diffusion group."""

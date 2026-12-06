@@ -1,11 +1,9 @@
 """Combine production and marine-service inputs for liming OAE."""
 
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
 from zen_creator import Attribute, DatasetCollection, SourceInformation
-from zen_creator.utils.settings import Settings
 
 from zen_europe.datasets.datasets.carrier.ipcc_emission_factors import (
     IPCCEmissionFactors,
@@ -14,6 +12,9 @@ from zen_europe.datasets.datasets.energy_system.marine_regions_eez import (
     MarineRegionsEez,
 )
 from zen_europe.datasets.datasets.financial.ECB import ECBDollar2Euro, ECBInflation
+from zen_europe.datasets.datasets.technology.cworthy_liming_timing import (
+    CWorthyLimingTiming,
+)
 from zen_europe.datasets.datasets.technology.desnz_industry_opex import (
     DesnzIndustryOpex,
 )
@@ -32,6 +33,10 @@ from zen_europe.datasets.datasets.technology.pacific_lime_hydrator import (
 from zen_europe.datasets.datasets.technology.strefler_marine_allowance import (
     StreflerMarineAllowance,
 )
+from zen_europe.settings.liming_oae import (
+    DELAYED_LIMING_INTENSITY_UNIT,
+    LimingOaeSettings,
+)
 from zen_europe.utils.constants import Constants
 
 
@@ -40,10 +45,7 @@ class LimingOaeParameters(DatasetCollection):
 
     name = "liming_oae_parameters"
     HYDRATION_MASS_RATIO = 74.1 / 56.08
-
-    def __init__(self, settings: Settings, source_path: Path | str):
-        self.settings = settings
-        super().__init__(source_path=source_path)
+    QUICKLIME_T_PER_KILN_DAY = 300
 
     def _get_data(self) -> dict[str, Any]:
         return {
@@ -64,13 +66,13 @@ class LimingOaeParameters(DatasetCollection):
     def _value(self, dataset: str, parameter: str) -> float:
         return self.data[dataset].get_value(parameter)
 
-    def _euro_factor(self, year: int) -> float:
-        return self.data["inflation"].get_inflation_rate(
-            year, self.settings.time.price_year
-        )
+    def _euro_factor(self, year: int, price_year: int) -> float:
+        return self.data["inflation"].get_inflation_rate(year, price_year)
 
-    def _dollar_factor(self, year: int) -> float:
-        return self.data["exchange"].get_dollar2euro(year) * self._euro_factor(year)
+    def _dollar_factor(self, year: int, price_year: int) -> float:
+        return self.data["exchange"].get_dollar2euro(year) * self._euro_factor(
+            year, price_year
+        )
 
     def _attribute(
         self, element, name: str, value: Any, unit: str | None, description: str
@@ -115,7 +117,7 @@ class LimingOaeParameters(DatasetCollection):
             / self.HYDRATION_MASS_RATIO
         )
 
-    def get_capex_euro_per_tph(self) -> float:
+    def get_capex_euro_per_tph(self, price_year: int) -> float:
         """Installed nameplate CAPEX, excluding model financing."""
         plant = 0.0
         for component in ("kiln", "cpu", "asu"):
@@ -126,18 +128,17 @@ class LimingOaeParameters(DatasetCollection):
         plant *= (
             Constants.HOURS_PER_YEAR
             / self.HYDRATION_MASS_RATIO
-            * self._euro_factor(2025)
+            * self._euro_factor(2025, price_year)
         )
         hydrator = (
             self._value("hydrator", "package_usd")
             / self._value("hydrator", "capacity_t_per_h")
-            * self._dollar_factor(2025)
+            * self._dollar_factor(2025, price_year)
         )
         return plant + hydrator
 
-    def get_application_diesel_gwh_per_t(self) -> float:
+    def get_application_diesel_gwh_per_t(self, cfg: LimingOaeSettings) -> float:
         """Energy-equivalent diesel: discharge, access and slurry auxiliaries."""
-        cfg = self.settings.liming_oae
         hourly = self._value("marine", "fuel_t_per_h") * self._value(
             "marine", "fuel_mwh_per_t"
         )
@@ -146,17 +147,18 @@ class LimingOaeParameters(DatasetCollection):
         slurry = cfg.slurry_kwh_per_t / 1000 / cfg.generator_efficiency
         return (discharge + access + slurry) / 1000
 
-    def get_application_euro_per_t(self) -> float:
+    def get_application_euro_per_t(
+        self, cfg: LimingOaeSettings, price_year: int
+    ) -> float:
         """Charter charge per tonne, excluding endogenous fuel cost."""
-        cfg = self.settings.liming_oae
         daily = self._value("charter", "charter_usd_per_day")
         cost = daily / (24 * self._value("marine", "discharge_t_per_h"))
         cost += daily * (cfg.loading_days + cfg.access_days) / cfg.cargo_t
-        return cost * self._dollar_factor(2023)
+        return cost * self._dollar_factor(2023, price_year)
 
     def get_removal_tco2_per_t(self) -> float:
         """Gross ocean uptake; no extra downstream multiplier."""
-        return self._value("marine", "uptake_mol_per_mol") * 44.01 / 74.1
+        return self.data["marine"].get_gross_uptake_tco2_per_t()
 
     def get_production_conversion_factor(self, element) -> Attribute:
         coefficients = self.get_production_coefficients()
@@ -174,12 +176,11 @@ class LimingOaeParameters(DatasetCollection):
                 for k, v in coefficients.items()
             ],
             None,
-            "Mitraki NGOxy-CC inputs are rebased from CaO to dry hydrate by 74.1/56.08;"
-            " Foteinis hydration electricity is added. Capture is 90% of calcination"
-            " plus fuel CO2, using the existing IPCC natural-gas factor as in baseline"
-            " CCS. This inherits the baseline fuel-carbon approximation across gas"
-            " supply routes. Captured CO2 enters the carbon network; only storage"
-            " earns a permanent-storage credit.",
+            "Convert Mitraki's natural-gas oxyfuel inputs from quicklime to dry "
+            "hydrate using 74.1/56.08. Add Foteinis et al.'s hydration electricity. "
+            "Capture is 90% of calcination plus fuel CO2, using the baseline IPCC "
+            "natural-gas factor. Captured CO2 enters the carbon network and earns "
+            "a credit at geological storage.",
         )
 
     def get_production_carbon_intensity(self, element) -> Attribute:
@@ -197,50 +198,56 @@ class LimingOaeParameters(DatasetCollection):
         return self._attribute(
             element,
             "capex_specific_conversion",
-            self.get_capex_euro_per_tph(),
+            self.get_capex_euro_per_tph(element.settings.time.price_year),
             "Euro/(tproduct/h)",
-            "Reverse Mitraki component annuities using their reported rates and"
-            " lifetimes; multiply by 8760 and rebase to hydrate output. Add the Pacific"
-            " Lime co-located hydration package, assuming 15 tph hydrate output."
-            " Convert monetary years with ECB; do not add source annuities again.",
+            "Recover installed costs from Mitraki's annualized component costs "
+            "using their reported rates and lifetimes. Convert to dry-hydrate "
+            "nameplate capacity at 8760 h/year and add Pacific Lime's hydration "
+            "package at 15 t/h. Convert to the model price year using ECB data.",
         )
 
     def get_production_fixed_opex(self, element) -> Attribute:
         return self._attribute(
             element,
             "opex_specific_fixed",
-            self.get_capex_euro_per_tph()
+            self.get_capex_euro_per_tph(element.settings.time.price_year)
             * self._value("fixed_opex", "fixed_opex_fraction"),
             "Euro/(tproduct/h)",
-            "DESNZ 2.5% annual fixed-O&M proxy applied to the complete "
-            "production CAPEX, including hydration.",
+            "Use the 2.5% annual fixed O&M fallback from DESNZ, p. 23. "
+            "Apply it to total production CAPEX, including hydration.",
         )
 
     def get_production_variable_opex(self, element) -> Attribute:
+        cfg = element.settings.liming_oae
+        inflation = self._euro_factor(
+            cfg.utility_price_year, element.settings.time.price_year
+        )
         return self._attribute(
             element,
             "opex_specific_variable",
-            self.get_water_m3_per_t()
-            * self.settings.liming_oae.water_euro_per_m3
-            * self._euro_factor(self.settings.liming_oae.utility_price_year),
+            self.get_water_m3_per_t() * cfg.water_euro_per_m3 * inflation,
             "Euro/tproduct",
-            "JRC hydration water is about twice stoichiometric, priced at an assumed "
-            f"{self.settings.liming_oae.water_euro_per_m3:g} "
-            f"EUR{self.settings.liming_oae.utility_price_year}/m3 and adjusted to "
+            "Use about twice the stoichiometric water, as described by JRC. "
+            "Price it at an assumed "
+            f"{cfg.water_euro_per_m3:g} "
+            f"EUR{cfg.utility_price_year}/m3 and adjusted to "
             "the model price year. No water network, separate ASU/CPU cooling "
             "charge or heat revenue.",
         )
 
     def get_limestone_price(self, element) -> Attribute:
+        cfg = element.settings.liming_oae
+        inflation = self._euro_factor(
+            cfg.utility_price_year, element.settings.time.price_year
+        )
         return self._attribute(
             element,
             "price_import",
-            self.settings.liming_oae.limestone_euro_per_t
-            * self._euro_factor(self.settings.liming_oae.utility_price_year),
+            cfg.limestone_euro_per_t * inflation,
             "Euro/tproduct",
             "Assumed kiln-ready limestone procurement at "
-            f"{self.settings.liming_oae.limestone_euro_per_t:g} "
-            f"EUR{self.settings.liming_oae.utility_price_year}/t, adjusted to the "
+            f"{cfg.limestone_euro_per_t:g} "
+            f"EUR{cfg.utility_price_year}/t, adjusted to the "
             "model price year and informed by"
             " Mitraki's 0.02 EUR/kg. Source price-year and delivery boundary are"
             " unclear; no separate quarry, preparation or quarry-to-plant freight"
@@ -258,62 +265,118 @@ class LimingOaeParameters(DatasetCollection):
         )
 
     def get_application_conversion_factor(self, element) -> Attribute:
+        cfg = element.settings.liming_oae
         return self._attribute(
             element,
             "conversion_factor",
             [
                 {
                     "truck_mileage": {
-                        "default_value": self.settings.liming_oae.delivery_km,
+                        "default_value": cfg.delivery_km,
                         "unit": "tkm/tproduct",
                     }
                 },
                 {
                     "diesel": {
-                        "default_value": self.get_application_diesel_gwh_per_t(),
+                        "default_value": self.get_application_diesel_gwh_per_t(cfg),
                         "unit": "GWh/tproduct",
                     }
                 },
             ],
             None,
-            f"Assume {self.settings.liming_oae.delivery_km:g} km road delivery. "
+            f"Assume {cfg.delivery_km:g} km road delivery. "
             "Marine fuel follows Kowalczyk's inventory with a "
-            f"{self.settings.liming_oae.cargo_t:g}-t cargo, "
+            f"{cfg.cargo_t:g}-t cargo, "
             f"{self._value('marine', 'discharge_t_per_h'):g} t/h discharge and "
-            f"{self.settings.liming_oae.access_days:g} access/return days. Add "
-            f"{self.settings.liming_oae.slurry_kwh_per_t:g} kWh/t slurry auxiliaries "
-            f"at {self.settings.liming_oae.generator_efficiency:.0%} generator "
+            f"{cfg.access_days:g} access/return days. Add "
+            f"{cfg.slurry_kwh_per_t:g} kWh/t slurry auxiliaries "
+            f"at {cfg.generator_efficiency:.0%} generator "
             "efficiency. Existing diesel is"
             " an energy-equivalent fuel proxy; road freight is charged separately.",
         )
 
     def get_application_opex(self, element) -> Attribute:
+        cfg = element.settings.liming_oae
         return self._attribute(
             element,
             "opex_specific_variable",
-            self.get_application_euro_per_t(),
+            self.get_application_euro_per_t(cfg, element.settings.time.price_year),
             "Euro/tproduct",
             "Intermodal 2023 charter rate divided by daily discharge "
             f"(24 × {self._value('marine', 'discharge_t_per_h'):g} t/h), plus "
-            f"{self.settings.liming_oae.loading_days:g} loading days and "
-            f"{self.settings.liming_oae.access_days:g} access days per "
-            f"{self.settings.liming_oae.cargo_t:g}-t cargo, converted with ECB. "
+            f"{cfg.loading_days:g} loading days and "
+            f"{cfg.access_days:g} access days per "
+            f"{cfg.cargo_t:g}-t cargo, converted with ECB. "
             "Fuel is charged through diesel. Dedicated slurry-equipment ownership, "
             "extra labour, port fees and variable waiting/weather costs are excluded.",
         )
 
     def get_application_carbon_intensity(self, element) -> Attribute:
+        if element.settings.liming_oae.use_delayed_uptake:
+            return element.carbon_intensity_technology.set_data(
+                default_value=0,
+                unit=DELAYED_LIMING_INTENSITY_UNIT,
+                source=SourceInformation(
+                    description=(
+                        "Set direct credit to zero. The plugin uses the Atlas timing "
+                        "shares in the generated config to credit the same gross "
+                        "uptake over time in liming_oae_uptake_annual."
+                    ),
+                    metadata=CWorthyLimingTiming(self.source_path).metadata,
+                ),
+            )
         return self._attribute(
             element,
             "carbon_intensity_technology",
             -self.get_removal_tco2_per_t(),
             "ton/tproduct",
-            "Gross uptake of 1.5 mol CO2/mol Ca(OH)2 is credited once "
-            "at application. No uptake delay or extra 0.775 factor; operational "
-            "emissions and production/storage accounting remain separate.",
+            "Use 1.5 mol CO2/mol Ca(OH)2 from the Kowalczyk workbook. Multiply "
+            "by 44.01/74.1 to obtain 0.89089 tCO2/t dry hydrate. Credit gross "
+            "ocean uptake at application and account for operating emissions "
+            "and geological storage separately.",
+        )
+
+    def get_max_diffusion_rate(self, element) -> Attribute:
+        """Set the annual growth proxy for dedicated production capacity."""
+        rate = element.settings.liming_oae.rollout_annual_diffusion_rate
+        return self._attribute(
+            element,
+            "max_diffusion_rate",
+            rate,
+            "1",
+            f"Assume {rate:.1%} annual diffusion for OAE lime production. "
+            "The default 13% follows Mannhardt's medium category, "
+            "as used for baseline electrolysis.",
+        )
+
+    def get_capacity_addition_unbounded(self, element, kilns: float) -> Attribute:
+        """Normalize the regional nameplate allowance for the native constraint."""
+        interval = element.model.config.system.interval_between_years
+        regional = (
+            kilns
+            * (interval / 4)
+            * self.QUICKLIME_T_PER_KILN_DAY
+            / 24
+            * self.HYDRATION_MASS_RATIO
+        )
+        # Native diffusion sums over all model nodes, including ineligible ones.
+        # The conversion-technology mask excludes transport edges.
+        nodes = element.model.config.system.set_nodes
+        return self._attribute(
+            element,
+            "capacity_addition_unbounded",
+            regional / len(nodes),
+            element.power_unit,
+            f"Assume {kilns:g} dedicated OAE kiln equivalents per four calendar "
+            f"years, scaled to the {interval}-year investment interval. The "
+            "Peggau PFR benchmark is 300 t quicklime/day per kiln "
+            "(https://www.wietersdorfer.com/en/peggau/). Convert nameplate to dry "
+            "hydrate with 74.1/56.08. Carmeuse Carbon Hub CPT01's roughly "
+            "0.20 Mt/year provides industrial scale context for the assumption.",
         )
 
     def get_capacity_limit(self, element, *, production: bool = False) -> Attribute:
+        cfg = element.settings.liming_oae
         nodes = list(element.model.config.system.set_nodes)
         areas = self.data["areas"].get_area_km2(nodes)
         if production:
@@ -329,16 +392,31 @@ class LimingOaeParameters(DatasetCollection):
             limit = (
                 areas
                 * rate
-                * self.settings.liming_oae.eligible_area_fraction
+                * cfg.eligible_area_fraction
                 / Constants.HOURS_PER_YEAR
             )
             description = (
-                f"National main-territory marine area times {rate:g} t/km2/year "
+                f"Main-territory EEZ area times {rate:g} t dry hydrate/km2/year "
                 "and an eligible fraction of "
-                f"{self.settings.liming_oae.eligible_area_fraction:g}, divided by "
-                "8760. The concentration, receiving layer, annual reuse and "
-                "eligibility are deployment proxies, not ecological capacity. No"
-                " cumulative stock or Mediterranean-specific correction."
+                f"{cfg.eligible_area_fraction:g}, divided by "
+                "8760 hours/year. The annual rate comes from the assumed receiving "
+                "depth, concentration and one use per year. The same deployment "
+                "proxy applies in all basins."
+            )
+        first_year = cfg.first_available_year
+        if first_year is not None:
+            limit = pd.Series(
+                {
+                    (node, year): value if year >= first_year else 0.0
+                    for node, value in limit.items()
+                    for year in element.settings.time.years
+                }
+            ).rename_axis(["node", "year"])
+            description += (
+                f" Dedicated capacity is available from {first_year}, a shared "
+                "OAE comparison assumption. The CINEA Carbon Hub CPT01 factsheet "
+                "targets operation at the end of 2031. Strefler et al. "
+                "(doi:10.1088/1748-9326/adf12c) assume ocean liming from 2035."
             )
         limit.name = "capacity_limit"
         return element.capacity_limit.set_data(

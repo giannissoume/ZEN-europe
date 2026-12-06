@@ -43,6 +43,6 @@ class Limestone(Carrier):
 
     def _set_price_import(self) -> Attribute:
         """Return the kiln-ready procurement proxy."""
-        return LimingOaeParameters(self.settings, self.source_path).get_limestone_price(
+        return LimingOaeParameters(self.source_path).get_limestone_price(
             self
         )

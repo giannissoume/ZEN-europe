@@ -56,18 +56,33 @@ with (
     has_application = (
         "lime_ocean_application" in ds.coords["set_conversion_technologies"]
     )
-    assert (
-        has_application == c["application"]
-    ), "Unexpected application presence/absence"
+    assert has_application == c["application"], (
+        "Unexpected application presence/absence"
+    )
     assert np.isclose(params["time_steps_operation_duration"].sum(), 8760)
     applied = (
-        flow("input", "lime_ocean_application", "hydrated_lime") * 1000
+        flow("input", "lime_ocean_application", "hydrated_lime_for_application") * 1000
         if has_application
         else 0.0
     )
     produced = flow("output", "lime_production_ccs", "hydrated_lime") * 1000
     assert np.isclose(applied, c["forced_rate"], rtol=1e-5, atol=1e-8), (applied, c)
     assert np.isclose(produced, applied, rtol=1e-5, atol=1e-8), (produced, applied)
+    for direction, carrier in (
+        ("input", "hydrated_lime"),
+        ("output", "hydrated_lime_for_application"),
+    ):
+        assert np.isclose(
+            flow(direction, "lime_to_application", carrier) * 1000,
+            applied,
+            rtol=1e-5,
+            atol=1e-8,
+        )
+    for variable in ("cost_opex_yearly", "cost_capex_overnight"):
+        value = ds[variable].sel(
+            set_technologies="lime_to_application", set_location=c["node"]
+        )
+        assert np.allclose(value.fillna(0), 0)
     for carrier in ("limestone", "natural_gas", "electricity", "carbon"):
         direction = "output" if carrier == "carbon" else "input"
         value = flow(direction, "lime_production_ccs", carrier)

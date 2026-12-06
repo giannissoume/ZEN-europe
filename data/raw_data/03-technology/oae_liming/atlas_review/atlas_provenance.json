@@ -1,0 +1,25 @@
+{
+  "source": "[C]Worthy Ocean Carbon Dioxide Removal Atlas",
+  "documentation": "https://source.coop/cworthy/oae-efficiency-atlas/README.md",
+  "licence": "Open Data Commons Attribution License (ODC-By) v1.0",
+  "licence_url": "https://data.source.coop/cworthy/oae-efficiency-atlas/LICENSE.txt",
+  "citation": "https://doi.org/10.1038/s41558-024-02179-9",
+  "polygon_index_reference": "https://github.com/CWorthy-ocean/OAE-Efficiency-Map-v0/blob/c4ca920dcf406df7cb44aa87e35ec0e1f648f380/analysis/Polygons.ipynb",
+  "files": {
+    "oae_eff_curves_global.nc": {
+      "source": "https://data.source.coop/cworthy/oae-efficiency-atlas/data/oae_eff_curves_global.nc",
+      "sha256": "e18c1f08a949cf54a72716c2c9ee9b156d177e7ccd52551126f17ab4a5c8c9d1"
+    },
+    "polygon_masks.nc": {
+      "source": "https://data.source.coop/cworthy/oae-efficiency-atlas/data/polygon_masks.nc",
+      "sha256": "03694b48bc95536a2d8b9e6359e75dc439fb2b58d874dd5000c8b877b2f76ce8"
+    },
+    "polygon-000-release.nc": {
+      "source": "https://data.source.coop/cworthy/oae-efficiency-atlas/data/experiments/000/01/alk-forcing.000-1999-01.pop.h.0347-01.nc",
+      "sha256": "2c7346b61e44f56c894fb177b5ee52c2e695a7647f4bf06f69d7a79fe3646c16"
+    }
+  },
+  "coverage": "2,758 complete 180-month curves of 2,760 documented experiments. South 097 July and Southern_Ocean 001 January are missing in this file. All 600 Atlantic season/polygon combinations are present.",
+  "units": "Cumulative additional mol CO2 per mol alkalinity added",
+  "method": "Difference the cumulative values at the 180 monthly intervals. Use no-leap month midpoints to assign increments to calendar years. Check month bounds with time_delta. Normalize each season to month 180 and average four equally. Keep signed increments. These are candidate weights for review."
+}

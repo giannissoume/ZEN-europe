@@ -89,7 +89,7 @@ def test_application_source_scalars(model: Model) -> None:
 
 def test_biochar_application_coefficients(model: Model) -> None:
     application = BiocharApplication(model=model)
-    parameters = BiocharApplicationParameters(model.settings, model.source_path)
+    parameters = BiocharApplicationParameters(model.source_path)
     biochar_mwh_per_ton = Constants.BIOCHAR_GWH_PER_TON * 1000
 
     conversion = application._set_conversion_factor()
@@ -232,9 +232,7 @@ def test_biochar_land_cap_reuses_area_without_excluding_erw(
     )
 
     erw = BasaltApplication(model=model)
-    limit = BasaltErwParameters(
-        model.settings, model.source_path
-    ).get_application_capacity_limit(erw)
+    limit = BasaltErwParameters(model.source_path).get_application_capacity_limit(erw)
     assert limit.df.to_dict() == pytest.approx((area * 20 / 8760).to_dict())
 
 
@@ -243,7 +241,7 @@ def test_bcr_rejects_invalid_arable_area(model, area):
     from types import SimpleNamespace
 
     model.config = SimpleNamespace(system=SimpleNamespace(set_nodes=["CH"]))
-    parameters = BiocharApplicationParameters(model.settings, model.source_path)
+    parameters = BiocharApplicationParameters(model.source_path)
     parameters.data["worldbank_arable_land"].data.loc["CH", 2024] = area
     with pytest.raises(ValueError, match="finite nonnegative arable"):
         parameters.get_capacity_limit(BiocharApplication(model))
@@ -254,7 +252,7 @@ def test_bcr_rejects_missing_arable_data(model, missing):
     from types import SimpleNamespace
 
     model.config = SimpleNamespace(system=SimpleNamespace(set_nodes=["CH"]))
-    parameters = BiocharApplicationParameters(model.settings, model.source_path)
+    parameters = BiocharApplicationParameters(model.source_path)
     land = parameters.data["worldbank_arable_land"]
     if missing == "country":
         land.data = land.data.drop(index="CH")

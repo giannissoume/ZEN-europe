@@ -123,7 +123,11 @@ def check(result: Path, case: dict, exchange: float):
                     flow("input", TECHNOLOGY, "truck_mileage", "tkm/h", zero_mask=True),
                     freight,
                 )
+                capacity_unit = "tproduct/h"
                 yr_capacity = rate / 0.90
+                if case.get("reference_carrier") == "hydrogen":
+                    capacity_unit = "MW"
+                    yr_capacity *= HYDROGEN_MW
                 addition = yr_capacity if year in case["investment_years"] else 0
                 for name, expected in (
                     ("capacity", yr_capacity),
@@ -133,7 +137,7 @@ def check(result: Path, case: dict, exchange: float):
                 ):
                     close(
                         converted(
-                            name, "tproduct/hour", capacity | annual, zero_mask=True
+                            name, capacity_unit, capacity | annual, zero_mask=True
                         ),
                         expected,
                     )
@@ -153,7 +157,10 @@ def check(result: Path, case: dict, exchange: float):
                 capex = converted(
                     "cost_capex_overnight", "Euro", capacity | annual, zero_mask=True
                 )
-                close(capex, addition * 8672400 * exchange)
+                capex_per_unit = 8672400 * exchange
+                if capacity_unit == "MW":
+                    capex_per_unit /= HYDROGEN_MW
+                close(capex, addition * capex_per_unit)
                 annualized_capex = converted(
                     "cost_capex_yearly", "Euro", capacity | annual, zero_mask=True
                 )
@@ -161,8 +168,7 @@ def check(result: Path, case: dict, exchange: float):
                 close(
                     annualized_capex,
                     yr_capacity
-                    * 8672400
-                    * exchange
+                    * capex_per_unit
                     * interest
                     / (1 - (1 + interest) ** -20),
                 )
@@ -172,7 +178,7 @@ def check(result: Path, case: dict, exchange: float):
                     {"set_technologies": TECHNOLOGY, "set_location": node, **annual},
                     zero_mask=True,
                 )
-                close(fixed_om, yr_capacity * 260172 * exchange)
+                close(fixed_om, yr_capacity * 0.03 * capex_per_unit)
                 close(
                     converted(
                         "cost_opex_variable",

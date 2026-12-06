@@ -16,6 +16,7 @@ from .ground_basalt import GroundBasalt
 from .hard_coal import HardCoal
 from .heat import Heat
 from .hydrated_lime import HydratedLime
+from .hydrated_lime_for_application import HydratedLimeForApplication
 from .hydrogen import Hydrogen
 from .kerosene import Kerosene
 from .lignite import Lignite
@@ -26,6 +27,7 @@ from .naphtha import Naphtha
 from .natural_gas import NaturalGas
 from .oil import Oil
 from .olefin import Olefin
+from .olivine import Olivine
 from .passenger_mileage import PassengerMileage
 from .primary_steel import PrimarySteel
 from .secondary_steel import SecondarySteel
@@ -37,6 +39,7 @@ from .wet_biomass import WetBiomass
 
 __all__ = [
     "HydratedLime",
+    "HydratedLimeForApplication",
     "Limestone",
     "Basalt",
     "Biomass",
@@ -62,6 +65,7 @@ __all__ = [
     "Diesel",
     "Gasoline",
     "Olefin",
+    "Olivine",
     "Kerosene",
     "Shipping",
     "LNG",

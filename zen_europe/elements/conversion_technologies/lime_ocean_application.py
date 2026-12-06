@@ -8,7 +8,7 @@ from zen_europe.datasets.dataset_collections.liming_oae_parameters import (
 
 
 class LimeOceanApplication(ConversionTechnology):
-    """Mix and discharge hydrate with immediate gross uptake."""
+    """Mix and discharge hydrate with gross uptake."""
 
     name = "lime_ocean_application"
 
@@ -16,19 +16,21 @@ class LimeOceanApplication(ConversionTechnology):
         super().__init__(model=model, power_unit=power_unit)
 
     def _parameters(self) -> LimingOaeParameters:
-        return LimingOaeParameters(self.settings, self.source_path)
+        return LimingOaeParameters(self.source_path)
 
     def _set_reference_carrier(self) -> Attribute:
-        """Use dry hydrated lime as the reference."""
+        """Reference the downstream carrier for marine application."""
         return Attribute(
-            name="reference_carrier", default_value=["hydrated_lime"], element=self
+            name="reference_carrier",
+            default_value=["hydrated_lime_for_application"],
+            element=self,
         )
 
     def _set_input_carrier(self) -> Attribute:
         """Set the input flows."""
         return Attribute(
             name="input_carrier",
-            default_value=["hydrated_lime", "truck_mileage", "diesel"],
+            default_value=["hydrated_lime_for_application", "truck_mileage", "diesel"],
             element=self,
         )
 
@@ -41,7 +43,7 @@ class LimeOceanApplication(ConversionTechnology):
         return self._parameters().get_application_conversion_factor(self)
 
     def _set_carbon_intensity_technology(self) -> Attribute:
-        """Credit gross ocean uptake once at application."""
+        """Select immediate or delayed ocean uptake accounting."""
         return self._parameters().get_application_carbon_intensity(self)
 
     def _set_lifetime(self) -> Attribute:

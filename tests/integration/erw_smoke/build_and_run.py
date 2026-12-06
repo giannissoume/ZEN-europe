@@ -62,12 +62,18 @@ def build_dataset(
     above_limit: bool = False,
     include_biochar: bool = False,
     biochar_above_limit: bool = False,
+    nodes: tuple[str, ...] = (NODE,),
+    last_year: int = 2026,
+    interval: int = 1,
+    operating_steps: int = 1,
+    basalt_erw: dict | None = None,
+    configure=None,
 ):
     """Build and write the real ERW classes, with small test-only boundaries."""
-    from zen_creator import AssumptionInformation, Dataset, DatasetCollection, Model
+    from zen_creator import AssumptionInformation, Dataset, DatasetCollection
     from zen_creator.elements.carriers.carrier import GenericCarrier
 
-    from zen_europe.model_creator import DATA_PATH
+    from zen_europe.model_creator import DATA_PATH, ZenEuropeModel
 
     Dataset._registries.clear()
     DatasetCollection._registries.clear()
@@ -76,10 +82,11 @@ def build_dataset(
     config["settings"] = {
         "time": {
             "reference_year": 2026,
-            "last_year": 2026,
-            "interval_between_years": 1,
+            "last_year": last_year,
+            "interval_between_years": interval,
         },
-        "region": {"set_nodes": [NODE]},
+        "region": {"set_nodes": list(nodes)},
+        "basalt_erw": basalt_erw or {},
         "structure": {
             "energy_system": "",
             "set_sectors": [],
@@ -94,7 +101,7 @@ def build_dataset(
     config["system"] = {
         "total_hours_per_year": 8760,
         "unaggregated_time_steps_per_year": 8760,
-        "aggregated_time_steps_per_year": 1,
+        "aggregated_time_steps_per_year": operating_steps,
         "conduct_time_series_aggregation": True,
         "use_rolling_horizon": False,
     }
@@ -115,16 +122,14 @@ def build_dataset(
     config["analysis"] = {"overwrite_output": True, "earliest_year_of_data": 2026}
     path = OUTPUT / "generation" / f"{name}.yaml"
     _write_yaml(path, config)
-    model = Model.from_config(path)
+    model = ZenEuropeModel.from_config(path)
     model.name = name
     model.output_folder = OUTPUT / "generated"
     source = AssumptionInformation(
         description="Isolated ERW functionality fixture; not production assumptions."
     )
     model.energy_system.set_nodes.set_data(
-        df=pd.DataFrame(
-            {"lon": [8.2], "lat": [46.8]}, index=pd.Index([NODE], name="node")
-        ),
+        df=pd.DataFrame({"lon": 8.2, "lat": 46.8}, index=pd.Index(nodes, name="node")),
         source=source,
     )
     model.energy_system.set_edges.set_data(
@@ -197,7 +202,8 @@ def build_dataset(
                 ),
             }
         )
-        assert math.isclose(coefficients["removal_tco2_per_t"], 0.0525 * 0.775)
+        if not model.settings.basalt_erw.use_delayed_removal:
+            assert math.isclose(coefficients["removal_tco2_per_t"], 0.0525 * 0.775)
     if include_biochar:
         # Isolate downstream delivery/land accounting from pyrolysis in this test.
         # The production biochar carrier still prohibits imports.
@@ -223,6 +229,8 @@ def build_dataset(
         )
         coefficients["biochar_forced_mw"] = biochar_rate
         coefficients["biochar_limit_mw"] = biochar_limit
+    if configure is not None:
+        configure(model, source)
     model.write()
     # The solver expects these empty containers even in a conversion-only fixture.
     for subset in (
@@ -234,24 +242,43 @@ def build_dataset(
     return model.output_path, coefficients
 
 
-def solve(dataset: Path, *, infeasible: bool = False) -> Path:
-    """Use the standard CLI and require the expected solver outcome."""
-    executable = ROOT.parent / ".conda/zen-solve/bin/zen-garden"
+def run_cli(
+    dataset: Path,
+    config: Path | None = None,
+    executable: Path | None = None,
+):
+    """Run the solver with its paired configuration, or an explicit override."""
+    executable = executable or ROOT.parent / ".conda/zen-solve/bin/zen-garden"
+    paired = dataset / "config.yaml"
+    use_paired = config is None and paired.is_file()
+    if config is None:
+        config = paired if use_paired else dataset.parent / "config.yaml"
+    dataset_override = [] if use_paired else ["--dataset", str(dataset)]
     result_root = OUTPUT / "solves" / dataset.name
     result_root.parent.mkdir(parents=True, exist_ok=True)
     completed = subprocess.run(
         [
             str(executable),
             "--config",
-            str(dataset.parent / "config.yaml"),
-            "--dataset",
-            str(dataset),
+            str(config),
+            *dataset_override,
             "--folder_output",
             str(result_root),
         ],
         text=True,
         capture_output=True,
     )
+    return completed, result_root / dataset.name
+
+
+def solve(
+    dataset: Path,
+    *,
+    infeasible: bool = False,
+    executable: Path | None = None,
+) -> Path:
+    """Use the standard CLI and require the expected solver outcome."""
+    completed, saved = run_cli(dataset, executable=executable)
     log = completed.stdout + "\n" + completed.stderr
     OUTPUT.mkdir(parents=True, exist_ok=True)
     (OUTPUT / f"{dataset.name}.log").write_text(log)
@@ -263,11 +290,9 @@ def solve(dataset: Path, *, infeasible: bool = False) -> Path:
     else:
         if completed.returncode != 0:
             raise RuntimeError(log[-8000:])
-        bench = json.loads(
-            (result_root / dataset.name / "benchmarking.json").read_text()
-        )
+        bench = json.loads((saved / "benchmarking.json").read_text())
         assert bench["solver_status"] == 2, bench
-    return result_root / dataset.name
+    return saved
 
 
 def check_results(result: Path, coefficients: dict) -> dict:

@@ -26,7 +26,7 @@ class Basalt(Carrier):
         super().__init__(model=model, power_unit=power_unit)
 
     def _parameters(self) -> BasaltErwParameters:
-        return BasaltErwParameters(settings=self.settings, source_path=self.source_path)
+        return BasaltErwParameters(self.source_path)
 
     def _set_availability_import(self) -> Attribute:
         """Allow unlimited basalt purchases."""

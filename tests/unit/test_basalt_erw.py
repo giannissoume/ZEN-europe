@@ -72,7 +72,7 @@ def test_source_scalars(model: Model) -> None:
 
 
 def test_grinding_and_application_coefficients(model: Model) -> None:
-    parameters = BasaltErwParameters(model.settings, model.source_path)
+    parameters = BasaltErwParameters(model.source_path)
     grinding = BasaltGrinding(model=model)
     application = BasaltApplication(model=model)
     money = ECBDollar2Euro(model.source_path).get_dollar2euro(2023) * (
@@ -168,7 +168,7 @@ def test_application_land_ceiling(model: Model) -> None:
 
     model.config = SimpleNamespace(system=SimpleNamespace(set_nodes=["CH", "DE"]))
     application = BasaltApplication(model=model)
-    parameters = BasaltErwParameters(model.settings, model.source_path)
+    parameters = BasaltErwParameters(model.source_path)
     limit = application._set_capacity_limit()
     arable = parameters._arable.get_arable_land_ha(["CH", "DE"], year=2024)
 
@@ -213,7 +213,7 @@ def test_erw_rejects_invalid_arable_area(model, area):
     from types import SimpleNamespace
 
     model.config = SimpleNamespace(system=SimpleNamespace(set_nodes=["CH"]))
-    parameters = BasaltErwParameters(model.settings, model.source_path)
+    parameters = BasaltErwParameters(model.source_path)
     parameters._arable.data.loc["CH", 2024] = area
     with pytest.raises(ValueError, match="finite nonnegative arable"):
         parameters.get_application_capacity_limit(BasaltApplication(model))
@@ -224,7 +224,7 @@ def test_erw_rejects_missing_arable_data(model, missing):
     from types import SimpleNamespace
 
     model.config = SimpleNamespace(system=SimpleNamespace(set_nodes=["CH"]))
-    parameters = BasaltErwParameters(model.settings, model.source_path)
+    parameters = BasaltErwParameters(model.source_path)
     data = parameters._arable.data
     if missing == "country":
         parameters._arable.data = data.drop(index="CH")

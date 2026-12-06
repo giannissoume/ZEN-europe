@@ -25,10 +25,23 @@ expectations use the DEA scenario mean and the cached ECB 2012–2025 inflation
 factor (1.3175551998230455). A deliberate source-cache update requires rechecking it.
 
 The fixture also forces BCR and ERW simultaneously to their independent land
-ceilings, using unchanged ERW production classes. The existing ERW co-application
-fixture predates the new carrier; this BCR-owned case covers the updated interface.
+ceilings, using the ERW production classes. The ERW co-application fixture
+supplies `biochar_for_application` as a synthetic import. This BCR-owned case
+instead produces biochar in `pyrolysis` and routes it through `biochar_to_application`.
 
-Run `demonstrate_diffusion.py` for four zero-seed infeasibility checks and a
-positive control with legitimate existing pyrolysis. See
-[diffusion-review.md](diffusion-review.md) for the updated pathway diagram,
-bookkeeping rationale, results and validation limits.
+## Diffusion regression
+
+```sh
+../.conda/zen-europe/bin/python tests/integration/bcr_smoke/demonstrate_diffusion.py
+```
+
+ZEN-garden groups the `market_share_unbounded` contribution by reference
+carrier. Pyrolysis references `biochar`. The lossless allocation and soil
+application reference `biochar_for_application`, which represents the same
+material. This keeps idle soil-application capacity out of the pyrolysis
+build allowance.
+
+The two-period Swiss fixture forces zero soil application. All four cases
+without existing pyrolysis are infeasible. With 1 MW of existing pyrolysis
+and 50 MW of idle soil-service capacity, the model adds 0.4 MW of pyrolysis
+for the later fuel demand. Results are saved in `outputs/diffusion/verified.json`.

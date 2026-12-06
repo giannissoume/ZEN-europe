@@ -1,4 +1,4 @@
-"""Source data for the liming OAE pathway."""
+"""Fixed O&M proxy for the liming OAE production package."""
 
 from pathlib import Path
 
@@ -7,7 +7,7 @@ from zen_creator import Dataset, MetaData
 
 
 class DesnzIndustryOpex(Dataset[pd.Series]):
-    """Refresh of industry technology modelling assumptions."""
+    """DESNZ fallback for annual fixed operating costs."""
 
     name = "desnz_industry_opex"
 
@@ -20,10 +20,9 @@ class DesnzIndustryOpex(Dataset[pd.Series]):
             publication_year=2026,
             url="https://assets.publishing.service.gov.uk/media/6a3bf9c530b491f55b3c4925/refresh-industry-technology-modelling-assumptions.pdf",
             note=(
-                "Source values transcribed into the accompanying CSV. "
-                "PDF p.23: fixed OPEX convention of 2.5% of CAPEX/year where detailed"
-                " data are unavailable; applied to the complete lime-production"
-                " package."
+                "DESNZ, p. 23, uses 2.5% of CAPEX per year where fixed OPEX "
+                "data are unavailable. Apply this fallback to the lime production "
+                "package, including hydration."
             ),
         )
 

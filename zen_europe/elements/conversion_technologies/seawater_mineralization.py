@@ -1,9 +1,17 @@
 """Electrolytic seawater mineralization with atmospheric uptake inside the plant."""
 
-from zen_creator import AssumptionInformation, Attribute, ConversionTechnology
+from zen_creator import (
+    AssumptionInformation,
+    Attribute,
+    ConversionTechnology,
+    SourceInformation,
+)
 
 from zen_europe.datasets.dataset_collections.electrochemical_oae_parameters import (
     ElectrochemicalOaeParameters,
+)
+from zen_europe.datasets.datasets.technology.technology_diffusion_mannhardt import (
+    TechnologyDiffusionMannhardt,
 )
 
 
@@ -12,14 +20,20 @@ class SeawaterMineralization(ConversionTechnology):
 
     name = "seawater_mineralization"
 
-    def __init__(self, model, power_unit: str = "tproduct/h"):
+    def __init__(self, model):
+        reference = model.settings.electrochemical_oae.reference_carrier
+        power_unit = "MW" if reference == "hydrogen" else "tproduct/h"
         super().__init__(model=model, power_unit=power_unit)
 
     def _parameters(self) -> ElectrochemicalOaeParameters:
         return ElectrochemicalOaeParameters(self.source_path)
 
     def _set_reference_carrier(self) -> Attribute:
-        return Attribute("reference_carrier", default_value=["olivine"], element=self)
+        return Attribute(
+            "reference_carrier",
+            default_value=[self.settings.electrochemical_oae.reference_carrier],
+            element=self,
+        )
 
     def _set_input_carrier(self) -> Attribute:
         return Attribute(
@@ -40,6 +54,36 @@ class SeawaterMineralization(ConversionTechnology):
     def _set_capacity_limit(self) -> Attribute:
         return self._parameters().get_capacity_limit(self)
 
+    def _set_max_diffusion_rate(self) -> Attribute:
+        investment = self.settings.investment
+        rollout = self.settings.electrochemical_oae.regional_rollout_tco2_per_year
+        if not investment.use_diffusion_rates or rollout is None:
+            return self.max_diffusion_rate
+        if not investment.use_inf_spillover_rate:
+            raise ValueError(
+                "The shared electrochemical OAE rollout allowance requires "
+                "investment.use_inf_spillover_rate: true. Finite spillover adds "
+                "local diffusion limits that restrict use of the regional allowance."
+            )
+        diffusion = TechnologyDiffusionMannhardt(source_path=self.source_path)
+        return self.max_diffusion_rate.set_data(
+            default_value=diffusion.DIFFUSION_RATES["MEDIUM"],
+            unit="1",
+            source=SourceInformation(
+                description=(
+                    "Use Mannhardt's medium diffusion category, as for baseline "
+                    "electrolysis, as an engineering proxy for seawater mineralization."
+                ),
+                metadata=diffusion.metadata,
+            ),
+        )
+
+    def _set_capacity_addition_unbounded(self) -> Attribute:
+        rollout = self.settings.electrochemical_oae.regional_rollout_tco2_per_year
+        if not self.settings.investment.use_diffusion_rates or rollout is None:
+            return self.capacity_addition_unbounded
+        return self._parameters().get_capacity_addition_unbounded(self, rollout)
+
     def _set_lifetime(self) -> Attribute:
         return self.lifetime.set_data(
             default_value=self.settings.electrochemical_oae.plant_lifetime_years,
@@ -55,7 +99,7 @@ class SeawaterMineralization(ConversionTechnology):
     def _set_opex_specific_variable(self) -> Attribute:
         return self.opex_specific_variable.set_data(
             default_value=0,
-            unit="Euro/tproduct",
+            unit=f"Euro/{self.energy_unit}",
             source=AssumptionInformation(
                 description="Use aggregate fixed O&M and explicit input purchases."
             ),

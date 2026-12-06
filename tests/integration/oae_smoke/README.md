@@ -6,12 +6,41 @@ Run with the generation environment's Python:
 python tests/integration/oae_smoke/build_and_run.py
 ```
 
-The script uses the real OAE carriers, technologies, source data and coastal limits, and solves through the ordinary `zen-garden` command. Electricity, gas, hydrogen, diesel and freight supply are synthetic, priced boundaries. Fixture storage uses the real carbon-storage credit with simplified economics. Synthetic-gas testing uses the baseline methanation conversion factors. It is an accounting check, not a complete gas-sector scenario.
+The fixture uses production OAE elements and coastal limits, with synthetic
+energy and freight supply and a simplified carbon-storage outlet. It checks
+costs and the emissions balance for active and disabled application, fossil
+and synthetic gas, a zero-carbon gas proxy, unavailable storage, inland
+deployment, and exceeding the marine ceiling. It also checks capacity limits
+before interpreting masked flows as zero. Outputs and logs are in `outputs/`.
 
-Checks cover forced activity, zero activity, disabled application, fossil gas, a zero-carbon gas boundary, baseline synthetic-gas conversion factors, unavailable storage, landlocked deployment and exceeding the marine allowance. Zero-carbon gas supply is a fixture proxy, not a complete biomethane value chain. Results and logs are under ignored `outputs/`. No installed solver files or plugins are changed.
+Capture follows the baseline CCS fuel-carbon convention. The synthetic-gas
+case checks that convention in the balance. See the
+[CDR guide](../../../docs/files/user_guide/cdr_scenarios.md) for its limitation.
 
-Standard full-sector generation was subsequently verified for all 28 model countries and one year (2026), using the matching existing ENTSO-E cache. No API key was needed. The earlier two-country check requested a different geography-specific transmission cache, which was absent; it did not establish that all ENTSO-E caches were missing. A one-country attempt also encountered the baseline empty-edge-table error. Baseline files were left unchanged. No full-European optimization has been run for OAE.
+## Common-start rollout
 
-OAE capture follows baseline CCS: 90% of calcination plus fuel CO2, using the existing IPCC natural-gas factor. The fixture checks reproduce this convention across supply routes; they do not independently validate the baseline synthetic-gas carbon coefficient.
+```sh
+python tests/integration/oae_smoke/check_rollout.py /tmp/oae-rollout
+```
 
-Independent review reproduced 93 unit tests, all eight ordinary CLI smoke cases and full-sector 28-country generation for 2026 with ZEN-creator 2.1.0 and ZEN-garden 3.4.0. Full generation needed a live baseline Swiss energy-balance fetch; the ENTSO-E cache was reused without alteration. The checker now verifies zero capacity limits and zero existing/invested capacity before interpreting masked OAE flows as zero, requires the expected application technology to be present/absent, and checks annual hours and production/application operating costs. The disabled-application fixture retains the actual no-export hydrate boundary.
+The small CLI cases use two or three countries, the production pathway
+inputs, priced service imports and a synthetic storage outlet. The cases
+check the 2030 parent, the 2034 comparison, four- and two-year diffusion,
+a delayed first build, the shared allowance and the inland limit.
+Two counterfactual cases assign the production reference carrier to either
+the allocation or the application step to expose the capacity leak. The
+production configuration keeps 200 t/h of idle downstream capacity in
+its own diffusion group. Saved outputs check the actual idle flow and
+subsequent kiln addition, as well as costs and the emissions balance.
+
+## Delayed ocean uptake
+
+Use the liming smoke command in the
+[plugin README](../../../plugins/zen_europe_delayed_uptake/README.md).
+
+The cases verify elapsed-year uptake with unequal operating-step durations,
+four- and two-year investment grids, the shortened final block, uptake after
+spreading stops, zero spreading, and first spreading in the final year.
+The fixture checks kiln emissions, capture, storage, the historical hydrate
+carrier, and both delayed uptake entry points in the same annual and
+cumulative emissions balances.

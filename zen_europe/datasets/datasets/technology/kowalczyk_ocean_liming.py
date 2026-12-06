@@ -20,10 +20,10 @@ class KowalczykOceanLiming(Dataset[pd.Series]):
             publication_year=2024,
             url="https://oceanrep.geomar.de/60524/3/erlad5192supp1.xlsx",
             note=(
-                "Source values transcribed into the accompanying CSV. "
-                "Distribution worksheet D25, D35-D36: discharge rate rounded to 30 t/h"
-                " and ship fuel inventory. The 1.5 mol CO2/mol Ca(OH)2 midpoint is used"
-                " as gross uptake; marine delays are omitted."
+                "In the workbook, the Distribution sheet gives discharge (D25, "
+                "rounded to 30 t/h) and ship fuel (D35-D36). Cost and energy "
+                "estimate, D4, gives the central gross uptake of "
+                "1.5 mol CO2/mol Ca(OH)2. ZEN-Europe sets the uptake timing."
             ),
         )
 
@@ -43,3 +43,7 @@ class KowalczykOceanLiming(Dataset[pd.Series]):
     def get_value(self, parameter: str) -> float:
         """Return a source coefficient in the units recorded in the CSV."""
         return float(self.data.loc[parameter])
+
+    def get_gross_uptake_tco2_per_t(self) -> float:
+        """Convert the source molar ratio to tonnes CO₂ per tonne of dry hydrate."""
+        return self.get_value("uptake_mol_per_mol") * 44.01 / 74.1

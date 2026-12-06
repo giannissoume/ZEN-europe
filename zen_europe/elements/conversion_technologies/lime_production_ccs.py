@@ -16,7 +16,7 @@ class LimeProductionCCS(ConversionTechnology):
         super().__init__(model=model, power_unit=power_unit)
 
     def _parameters(self) -> LimingOaeParameters:
-        return LimingOaeParameters(self.settings, self.source_path)
+        return LimingOaeParameters(self.source_path)
 
     def _set_reference_carrier(self) -> Attribute:
         """Use dry hydrated lime as the reference."""
@@ -71,6 +71,25 @@ class LimeProductionCCS(ConversionTechnology):
     def _set_capacity_limit(self) -> Attribute:
         """Restrict production to coastal nodes."""
         return self._parameters().get_capacity_limit(self, production=True)
+
+    def _set_max_diffusion_rate(self) -> Attribute:
+        investment = self.settings.investment
+        kilns = self.settings.liming_oae.rollout_kilns_per_four_years
+        if not investment.use_diffusion_rates or kilns is None:
+            return self.max_diffusion_rate
+        if not investment.use_inf_spillover_rate:
+            raise ValueError(
+                "The shared liming OAE rollout allowance requires "
+                "investment.use_inf_spillover_rate: true. Finite spillover adds "
+                "local diffusion limits that restrict use of the regional allowance."
+            )
+        return self._parameters().get_max_diffusion_rate(self)
+
+    def _set_capacity_addition_unbounded(self) -> Attribute:
+        kilns = self.settings.liming_oae.rollout_kilns_per_four_years
+        if not self.settings.investment.use_diffusion_rates or kilns is None:
+            return self.capacity_addition_unbounded
+        return self._parameters().get_capacity_addition_unbounded(self, kilns)
 
     def _set_capex_specific_conversion(self) -> Attribute:
         """Return the normalized cost attribute."""

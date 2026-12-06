@@ -135,13 +135,26 @@ class BiocharMarketReport(Dataset[pd.DataFrame]):
             unit="GW",
             source=SourceInformation(
                 description=(
-                    "Existing pyrolysis capacity is based on regional chart estimates "
-                    "from the Biochar Market Report, split equally among the selected "
-                    "countries. Annual biochar capacity is converted to GW using "
+                    "Existing pyrolysis capacity is based on regional chart estimates, "
+                    "split equally among the selected countries. The 2019–2020 "
+                    "estimates are attributed to the 2023/2024 edition; the exact "
+                    "chart values have not been independently verified. Annual "
+                    "biochar capacity is converted to GW using "
                     "25 GJ/t and 8760 h/year. The report covers plants intended for "
                     "carbon removal; model output can supply soil application or fuel "
                     "substitution."
                 ),
-                metadata=self.metadata,
+                metadata={
+                    "2019–2020 historical estimates": MetaData(
+                        name="biochar_market_report_2023_2024",
+                        title="European Biochar Market Report 2023/2024",
+                        author=["European Biochar Industry Consortium"],
+                        publication="European Biochar Industry Consortium",
+                        publication_year=2024,
+                        url="https://www.biochareurope.eu/market-report",
+                        note="Publisher's report request page.",
+                    ),
+                    "2021–2026 chart estimates": self.metadata,
+                },
             ),
         )
