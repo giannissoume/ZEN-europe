@@ -20,6 +20,18 @@ uses 2026–2050 on a four-year grid. Consult the generated element
 rollout comparisons use project-specific overrides in the archived Euler
 input bundles.
 
+In this fork, pyrolysis capacity, CAPEX and fixed O&M are per unit of
+**biochar output**. The market report already measures biochar capacity; the
+upstream oil-reference conversion is not applied. Per MWh of biochar, pyrolysis
+also delivers `0.24 / 0.45` MWh to `district_heat` and `0.19 / 0.45` MWh to `oil`.
+Producing biochar does not itself earn a soil removal credit.
+
+The v2.12.1 sector coverage and diffusion fit apply to these variants. In
+particular, pyrolysis uses the fitted thermal proxy and conventional electrolysis
+uses the offshore-wind proxy. Neither is required to match the fixed 13% seawater
+rollout assumption. Changes in deployment relative to archived runs therefore do
+not, by themselves, imply a change in yields or carbon accounting.
+
 ## Defaults for new OAE variants
 
 For new variants that use the defaults, both OAE pathways are first eligible

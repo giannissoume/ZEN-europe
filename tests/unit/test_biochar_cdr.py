@@ -4,10 +4,16 @@ import math
 
 import pytest
 from zen_creator.datasets.datasets.metadata import MetaData, SourceInformation
+from zen_creator.elements.conversion_technologies.conversion_technology import (
+    GenericConversionTechnology,
+)
 from zen_creator.model import Model
 
 from zen_europe.datasets.dataset_collections.biochar_application_parameters import (
     BiocharApplicationParameters,
+)
+from zen_europe.datasets.dataset_collections.technology_cost_database import (
+    TechnologyCostDatabase,
 )
 from zen_europe.datasets.datasets.financial.dea import DEA
 from zen_europe.datasets.datasets.financial.ECB import ECBInflation
@@ -73,6 +79,24 @@ def test_pyrolysis_conversion_factors_are_rebased_to_biochar(model: Model) -> No
             "oil": 0.19 / 0.45,
         }
     )
+
+
+def test_pyrolysis_costs_rebase_total_output_to_biochar(model: Model) -> None:
+    plant = Pyrolysis(model)
+    # Read the same calibrated agency costs without the pyrolysis rebasing step.
+    unscaled = GenericConversionTechnology("pyrolysis", model)
+    database = TechnologyCostDatabase(model.settings, model.source_path)
+    for actual, total_output_cost in (
+        (
+            plant.capex_specific_conversion,
+            database.get_capex_specific_conversion(unscaled),
+        ),
+        (plant.opex_specific_fixed, database.get_opex_specific_fixed(unscaled)),
+    ):
+        assert actual.unit == total_output_cost.unit
+        cost = total_output_cost.default_value
+        assert isinstance(cost, float) and cost > 0
+        assert actual.default_value == pytest.approx(cost * (0.45 + 0.24 + 0.19) / 0.45)
 
 
 def test_application_source_scalars(model: Model) -> None:

@@ -17,9 +17,7 @@ if TYPE_CHECKING:
 
 
 class ExistingCapacityPyrolysis(DatasetCollection):
-    """Existing pyrolysis capacity: the biochar production of the Biochar Market
-    Report, converted to the oil output (reference carrier) with the biochar per oil
-    ratio of DEA."""
+    """Market report additions in GW of the pyrolysis reference output."""
 
     name = "existing_capacity_pyrolysis"
 
@@ -35,27 +33,31 @@ class ExistingCapacityPyrolysis(DatasetCollection):
             "dea": DEA(source_path=self.source_path),
         }
 
-    def get_capacity_existing(
-        self, element: ConversionTechnology, *, biochar_reference: bool = False
-    ) -> Attribute:
-        """Get existing pyrolysis capacity in GW of biochar or oil output."""
-        attr = element.capacity_existing
+    def get_capacity_existing(self, element: ConversionTechnology) -> Attribute:
+        """Use the reported biochar basis, converting only for oil-reference plants."""
+        reference = element.reference_carrier.default_value
         biochar = cast(BiocharMarketReport, self.data["biochar_market_report"])
         capacity = biochar.calculate_capacity_addition(element)
-        basis = "reported on the biochar output basis."
-        if not biochar_reference:
+        if reference == ["biochar"]:
+            basis = "reported on the biochar output basis."
+        elif reference == ["oil"]:
             dea = cast(DEA, self.data["dea"])
-            capacity /= dea.get_pyrolysis_biochar_per_oil()
+            capacity = capacity / dea.get_pyrolysis_biochar_per_oil()
             basis = "converted to oil output using the DEA biochar-to-oil ratio."
-        return attr.set_data(
+        else:
+            raise ValueError(f"Unsupported pyrolysis reference carrier: {reference}")
+        return element.capacity_existing.set_data(
             default_value=0,
             df=format_capacity_existing(capacity.stack()),
             unit="GW",
             source=SourceInformation(
                 description=(
-                    "The existing capacity of pyrolysis is the biochar production of "
-                    "the Biochar Market Report, distributed among the mentioned "
-                    f"countries and {basis}"
+                    "Regional biochar production capacity (not actual production) "
+                    "is split equally among the selected countries. The 2019–2020 "
+                    "estimates are attributed to the 2023/2024 market report and "
+                    "have not been independently verified; the 2021–2026 estimates "
+                    "are read from the 2025/2026 chart. Additions are converted at "
+                    f"25 GJ/t and 8760 h/year and {basis}"
                 ),
                 metadata=self.metadata,
             ),

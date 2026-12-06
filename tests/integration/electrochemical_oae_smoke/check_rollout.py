@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from unittest.mock import patch
 
 from build_and_run import HOURS, HYDROGEN_MW, TECHNOLOGY, Case, build, solve
 
@@ -65,6 +66,11 @@ def build_case(case: RolloutCase, work: Path) -> Path:
     }
     if case.override is not None:
         settings["electrochemical_oae"][SETTING] = case.override
+    if case.delay:
+        # Conventional electrolysis also produces recoverable heat in v2.12.1.
+        settings["structure"] = {
+            "set_carriers": ["hydrogen", "olivine", "recoverable_waste_heat"]
+        }
 
     def configure(model, source):
         hydrogen = model.elements["hydrogen"]
@@ -105,10 +111,18 @@ def build_case(case: RolloutCase, work: Path) -> Path:
             limit.loc[(slice(None), 2030)] = 0
             plant.capacity_limit.set_data(df=limit, source=source)
 
-            # Give conventional electrolysis an installed base before the first plant.
+            # Use a fixed installed donor. Its growth rate is irrelevant and its
+            # European offshore-wind calibration cannot be fitted in this fixture.
             electrolysis = Electrolysis(model)
             model.elements[electrolysis.name] = electrolysis
-            electrolysis.build()
+            with patch.object(model.settings.investment, "use_diffusion_rates", False):
+                electrolysis.build()
+            electrolysis.capacity_limit.set_data(
+                default_value=0,
+                df=pd.Series({"DE": 1.0}, name="capacity_limit").rename_axis("node"),
+                unit="MW",
+                source=source,
+            )
             electrolysis.capacity_existing.set_data(
                 df=pd.Series({("DE", 2025): 1.0}, name="capacity_existing").rename_axis(
                     ["node", "year_construction"]
@@ -179,6 +193,15 @@ def check(case: RolloutCase, result: Path) -> None:
 
         if case.delay:
             assert params.market_share_unbounded.item() > 0
+            np.testing.assert_allclose(
+                variables.capacity_addition.sel(
+                    set_technologies="electrolysis",
+                    set_capacity_types="power",
+                    set_location=nodes,
+                ).fillna(0),
+                0,
+                atol=1e-10,
+            )
             previous = variables.capacity_previous.sel(
                 set_technologies="electrolysis",
                 set_capacity_types="power",

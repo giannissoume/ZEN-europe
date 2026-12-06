@@ -1,6 +1,7 @@
 """Check engineering normalization, accounting and activation of the new plant."""
 
 from math import inf
+from unittest.mock import patch
 
 import pytest
 from pydantic import ValidationError
@@ -152,6 +153,9 @@ def test_configured_assumptions_are_local_to_each_model():
         ("regional_rollout_tco2_per_year", -1),
         ("regional_rollout_tco2_per_year", inf),
         ("regional_rollout_tco2_per_year", float("nan")),
+        ("rollout_annual_diffusion_rate", -0.01),
+        ("rollout_annual_diffusion_rate", inf),
+        ("rollout_annual_diffusion_rate", float("nan")),
         ("assumed_cost_year", 0),
         ("delivery_km", -1),
         ("delivery_km", inf),
@@ -175,6 +179,7 @@ def test_28_node_capacity_and_existing_hydrogen_references():
         "delivery_km": 100,
         "first_available_year": 2034,
         "regional_rollout_tco2_per_year": 0,
+        "rollout_annual_diffusion_rate": 0.13,
         "plant_lifetime_years": 20,
         "assumed_cost_year": 2025,
         "discharge_loss_fraction": 0,
@@ -213,14 +218,13 @@ def test_rollout_variant_changes_only_electrochemical_deployment():
     assert control.elements.keys() == rollout.elements.keys()
     plant = rollout.elements["seawater_mineralization"]
     assert plant.max_diffusion_rate.default_value == 0.13
-    assert plant.max_diffusion_rate.default_value == (
-        rollout.elements["electrolysis"].max_diffusion_rate.default_value
-    )
     assert plant.capacity_addition_unbounded.unit == "tproduct/h"
     assert plant.capacity_addition_unbounded.default_value == pytest.approx(
         100_000 * 1.5 / (8760 * 0.90 * 28)
     )
     original = control.elements[plant.name]
+    assert original.max_diffusion_rate.default_value == inf
+    assert original.capacity_addition_unbounded.default_value == 0
     for name in (
         "capacity_existing",
         "capacity_investment_existing",
@@ -238,6 +242,27 @@ def test_rollout_variant_changes_only_electrochemical_deployment():
             == original.attributes[name].default_value
         )
     assert plant.capacity_limit.df.equals(original.capacity_limit.df)
+
+
+@pytest.mark.parametrize("rate", [0.0, 0.07, None])
+def test_rollout_rate_selects_fixed_assumption_or_thermal_proxy(rate):
+    model = variant(
+        ROLLOUT_VARIANT, electrochemical_oae={"rollout_annual_diffusion_rate": rate}
+    )
+    plant = model.elements["seawater_mineralization"]
+    # Test the choice of calibration, independently of the external capacity data.
+    with patch(
+        "zen_europe.elements.conversion_technologies."
+        "seawater_mineralization.TechnologyDiffusion",
+        autospec=True,
+    ) as calibration:
+        get_rate = calibration.return_value.get_max_diffusion_rate
+        if rate is None:
+            assert plant._set_max_diffusion_rate() is get_rate.return_value
+            get_rate.assert_called_once_with(plant, proxy_technology="thermal")
+        else:
+            assert plant.max_diffusion_rate.default_value == rate
+            calibration.assert_not_called()
 
 
 def test_rollout_follows_global_diffusion_switch():

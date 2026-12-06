@@ -162,7 +162,7 @@ class Pyrolysis(ConversionTechnology):
         if self.settings.investment.use_existing_capacities:
             return ExistingCapacityPyrolysis(
                 source_path=self.source_path
-            ).get_capacity_existing(self, biochar_reference=True)
+            ).get_capacity_existing(self)
         else:
             attr = self.capacity_existing
             attr.set_data(
