@@ -30,8 +30,8 @@ class LimingOaeSettings(SettingsCategory):
     rollout_kilns_per_four_years: float | None = Field(
         default=None, ge=0, allow_inf_nan=False
     )
-    # Mannhardt et al. (2024), MEDIUM in TechnologyDiffusionMannhardt.
-    rollout_annual_diffusion_rate: float = Field(
+    # The historical comparison uses 13%; None uses the calibrated thermal proxy.
+    rollout_annual_diffusion_rate: float | None = Field(
         default=0.13, ge=0, allow_inf_nan=False
     )
     production_max_load: float = Field(default=0.95, gt=0, le=1)

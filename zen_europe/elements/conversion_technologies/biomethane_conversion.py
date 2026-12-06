@@ -5,12 +5,12 @@ from typing import TYPE_CHECKING
 from zen_europe.datasets.dataset_collections.technology_cost_database import (
     TechnologyCostDatabase,
 )
+from zen_europe.datasets.dataset_collections.technology_diffusion import (
+    TechnologyDiffusion,
+)
 from zen_europe.datasets.datasets.financial.dea import DEA
 from zen_europe.datasets.datasets.technology.european_biogas_association import (
     EuropeanBiogasAssociation,
-)
-from zen_europe.datasets.datasets.technology.technology_diffusion_mannhardt import (
-    TechnologyDiffusionMannhardt,
 )
 
 if TYPE_CHECKING:
@@ -48,7 +48,9 @@ class BiomethaneConversion(ConversionTechnology):
         Sets the input carrier of biomethane conversion to biomethane and heat.
         """
         return Attribute(
-            name="input_carrier", default_value=["biomethane", "heat"], element=self
+            name="input_carrier",
+            default_value=["biomethane", "heat_industry_0_100"],
+            element=self,
         )
 
     def _set_output_carrier(self) -> Attribute:
@@ -173,5 +175,9 @@ class BiomethaneConversion(ConversionTechnology):
         """
         if not self.settings.investment.use_diffusion_rates:
             return self.max_diffusion_rate
-        diffusion_rates = TechnologyDiffusionMannhardt(source_path=self.source_path)
-        return diffusion_rates.get_max_diffusion_rate(self)
+        diffusion_rates = TechnologyDiffusion(
+            settings=self.settings, source_path=self.source_path
+        )
+        return diffusion_rates.get_max_diffusion_rate(
+            self, proxy_technology="wind_offshore"
+        )

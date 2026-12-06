@@ -4,14 +4,13 @@ from zen_creator import (
     AssumptionInformation,
     Attribute,
     ConversionTechnology,
-    SourceInformation,
 )
 
 from zen_europe.datasets.dataset_collections.electrochemical_oae_parameters import (
     ElectrochemicalOaeParameters,
 )
-from zen_europe.datasets.datasets.technology.technology_diffusion_mannhardt import (
-    TechnologyDiffusionMannhardt,
+from zen_europe.datasets.dataset_collections.technology_diffusion import (
+    TechnologyDiffusion,
 )
 
 
@@ -65,18 +64,19 @@ class SeawaterMineralization(ConversionTechnology):
                 "investment.use_inf_spillover_rate: true. Finite spillover adds "
                 "local diffusion limits that restrict use of the regional allowance."
             )
-        diffusion = TechnologyDiffusionMannhardt(source_path=self.source_path)
-        return self.max_diffusion_rate.set_data(
-            default_value=diffusion.DIFFUSION_RATES["MEDIUM"],
-            unit="1",
-            source=SourceInformation(
-                description=(
-                    "Use Mannhardt's medium diffusion category, as for baseline "
-                    "electrolysis, as an engineering proxy for seawater mineralization."
+        rate = self.settings.electrochemical_oae.rollout_annual_diffusion_rate
+        if rate is not None:
+            return self.max_diffusion_rate.set_data(
+                default_value=rate,
+                unit="1",
+                source=AssumptionInformation(
+                    description=f"Assume {rate:.1%} annual diffusion for this scenario."
                 ),
-                metadata=diffusion.metadata,
-            ),
+            )
+        diffusion = TechnologyDiffusion(
+            settings=self.settings, source_path=self.source_path
         )
+        return diffusion.get_max_diffusion_rate(self, proxy_technology="thermal")
 
     def _set_capacity_addition_unbounded(self) -> Attribute:
         rollout = self.settings.electrochemical_oae.regional_rollout_tco2_per_year

@@ -3,13 +3,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from zen_europe.datasets.dataset_collections.clinker_data import ClinkerData
+from zen_europe.datasets.dataset_collections.technology_diffusion import (
+    TechnologyDiffusion,
+)
 from zen_europe.datasets.datasets.carrier.aidres import Aidres
-from zen_europe.datasets.datasets.technology.ecra_technology_papers import (
-    ECRATechnologyPapers,
-)
-from zen_europe.datasets.datasets.technology.technology_diffusion_mannhardt import (
-    TechnologyDiffusionMannhardt,
-)
 
 if TYPE_CHECKING:
     from zen_creator.model import Model
@@ -19,10 +16,10 @@ from zen_creator import AssumptionInformation, Attribute, RetrofittingTechnology
 
 class WasteToCementFuel(RetrofittingTechnology):
     """Class containing all data and assumptions for waste-fired cement-kiln
-    fuel supply (waste to fuel for cement)."""
+    fuel supply (waste to cement fuel)."""
 
     name: str = "waste_to_cement_fuel"
-    base_technology_name: str = "cement_kiln"
+    base_technology_name: str = "cement_production"
 
     def __init__(self, model: Model, power_unit: str = "MW"):
         super().__init__(model=model, power_unit=power_unit)
@@ -31,10 +28,10 @@ class WasteToCementFuel(RetrofittingTechnology):
 
     def _set_reference_carrier(self) -> Attribute:
         """
-        Sets the reference carrier of waste to cement fuel to fuel for cement.
+        Sets the reference carrier of waste to cement fuel to cement fuel.
         """
         return Attribute(
-            name="reference_carrier", default_value=["fuel_for_cement"], element=self
+            name="reference_carrier", default_value=["cement_fuel"], element=self
         )
 
     def _set_input_carrier(self) -> Attribute:
@@ -45,10 +42,10 @@ class WasteToCementFuel(RetrofittingTechnology):
 
     def _set_output_carrier(self) -> Attribute:
         """
-        Set the output carrier of waste to cement fuel to fuel for cement.
+        Set the output carrier of waste to cement fuel to cement fuel.
         """
         return Attribute(
-            name="output_carrier", default_value=["fuel_for_cement"], element=self
+            name="output_carrier", default_value=["cement_fuel"], element=self
         )
 
     def _set_retrofit_reference_carrier(self) -> Attribute:
@@ -58,7 +55,7 @@ class WasteToCementFuel(RetrofittingTechnology):
         """
         return Attribute(
             name="retrofit_reference_carrier",
-            default_value=["fuel_for_cement"],
+            default_value=["cement_fuel"],
             element=self,
         )
 
@@ -72,10 +69,10 @@ class WasteToCementFuel(RetrofittingTechnology):
         cement kiln operation.
         """
         attr = self.lifetime
-        cement_kiln = self.model.conversion_technologies["cement_kiln"]
+        cement_production = self.model.conversion_technologies["cement_production"]
         attr.set_data(
-            default_value=cement_kiln.lifetime.default_value,
-            unit=cement_kiln.lifetime.unit,
+            default_value=cement_production.lifetime.default_value,
+            unit=cement_production.lifetime.unit,
             source=AssumptionInformation(
                 description=(
                     "The lifetime of waste to cement fuel is assumed to be the same "
@@ -111,8 +108,8 @@ class WasteToCementFuel(RetrofittingTechnology):
         Returns:
             Attribute: An Attribute object containing the specific capex data.
         """
-        ecra_dataset = ECRATechnologyPapers(source_path=self.source_path)
-        return ecra_dataset.get_capex_specific_retrofitting(self)
+        clinker_data = ClinkerData(source_path=self.source_path)
+        return clinker_data.get_capex_specific_retrofitting(self)
 
     def _set_capacity_existing(self) -> Attribute:
         """
@@ -141,5 +138,7 @@ class WasteToCementFuel(RetrofittingTechnology):
         """
         if not self.settings.investment.use_diffusion_rates:
             return self.max_diffusion_rate
-        diffusion_rates = TechnologyDiffusionMannhardt(source_path=self.source_path)
-        return diffusion_rates.get_max_diffusion_rate(self)
+        diffusion_rates = TechnologyDiffusion(
+            settings=self.settings, source_path=self.source_path
+        )
+        return diffusion_rates.get_max_diffusion_rate(self, proxy_technology="thermal")

@@ -1,16 +1,16 @@
 from __future__ import annotations
 
+import hashlib
+import os
 import re
 import urllib.request
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from pathlib import Path
 
 import pandas as pd
 from zen_creator.datasets.datasets.dataset import Dataset
 from zen_creator.datasets.datasets.metadata import MetaData
 
+from zen_europe.datasets.datasets.financial import _cost_schema
 from zen_europe.datasets.datasets.financial._cost_schema import (
     CO2_BASIS_UNITS,
     INDEX_NAMES,
@@ -31,19 +31,6 @@ _MAIN_TECHS: dict[str, tuple[str, str, str, str | None]] = {
         "renewable power",
         "wind",
         "large",
-    ),
-    "photovoltaics": (
-        "PV",
-        "renewable power",
-        "solar",
-        "utility-scale, ground mounted",
-    ),
-    "rooftop_photovoltaics": ("PV", "renewable power", "solar", "residential rooftop"),
-    "rooftop_photovoltaics_com": (
-        "PV",
-        "renewable power",
-        "solar",
-        "commercial/industrial rooftop",
     ),
     "natural_gas_turbine": (
         "Gas turbine, combined cycle",
@@ -69,26 +56,24 @@ _MAIN_TECHS: dict[str, tuple[str, str, str, str | None]] = {
     "biomass_boiler_DH": ("Biomass boiler", "boiler", "wood chips", "medium"),
     "electrode_boiler_DH": ("Electric boiler", "boiler", "electricity", None),
     "fuel_cell": ("Low temp PEM fuel cell", "back pressure", "hydrogen", "small"),
+    # combined heat and power; DEA's coal plant is an extraction CHP plant already
+    "hard_coal_CHP": (
+        "Coal power plant, supercritical",
+        "extraction",
+        "coal",
+        "medium",
+    ),
+    "natural_gas_CHP": (
+        "Gas turbine, combined cycle",
+        "back pressure",
+        "natural gas",
+        "medium",
+    ),
+    "biomass_CHP": ("Biomass CHP", "back pressure", "wood chips", "medium"),
+    "waste_CHP": ("Waste CHP", "back pressure", "waste", "medium"),
 }
 
-# DEA reports rooftop-residential/rooftop-commercial/utility-scale PV as three separate
-# `Technology` rows, keyed here via `_SIZE_MAP_PV` purely to find each one's DEA label
-# -- unlike
-# `_MAIN_TECHS`'s other `fixed_size` entries, this isn't a real small/medium/large
-# *capacity*
-# split, since each of the three is already its own internal technology name. None of
-# them have
-# genuine size variation, so (per `_cost_schema`'s "agencies/technologies without a size
-# dimension report under 'M'" convention, followed by every other agency here) their
-# rows are
-# tagged `plant_size="M"` regardless of which DEA label matched -- see `_parse_main`.
-_PV_TECHS = {"photovoltaics", "rooftop_photovoltaics", "rooftop_photovoltaics_com"}
 _SIZE_MAP = {"S": "small", "M": "medium", "L": "large"}
-_SIZE_MAP_PV = {
-    "S": "residential rooftop",
-    "M": "commercial/industrial rooftop",
-    "L": "utility-scale, ground mounted",
-}
 
 # `heat_pump_DH`'s DEA label now carries a DH-supply-temperature suffix (a 2025
 # catalogue
@@ -113,9 +98,15 @@ _LABEL_SUFFIXES: dict[str, str] = {
 # fixed-bottom foundation, still the dominant real-world technology and the closest
 # continuation
 # of the old entries -- always at plant_size "L", matching their old fixed "large" size.
+# Photovoltaics lost its "renewable power" category in the same way. Its three DEA
+# entries are separate technologies here, without a size dimension, so they report
+# under plant_size "M" (the `_cost_schema` convention).
 _MAIN_TECHS_LITERAL: dict[str, tuple[str, str]] = {
     "wind_offshore": ("Offshore Wind - AC connected - Fixed bottom", "L"),
     "wind_offshore_near_shore": ("Nearshore Wind - AC connected - Fixed bottom", "L"),
+    "photovoltaics_utility": ("PV - solar - utility-scale, ground mounted", "M"),
+    "photovoltaics_rooftop": ("PV - solar - residential rooftop", "M"),
+    "photovoltaics_rooftop_com": ("PV - solar - commercial/industrial rooftop", "M"),
 }
 
 # internal technology name -> DEA (technology label, building age) row key,
@@ -199,6 +190,10 @@ _SOURCES: dict[str, tuple[str, str]] = {
     "dh_transport": (
         "technology_data_for_energy_transport.xlsx",
         "https://ens.dk/media/7681/download",
+    ),
+    "ph": (
+        "technology_data_for_industrial_process_heat.xlsx",
+        "https://ens.dk/media/7758/download",
     ),
 }
 
@@ -384,11 +379,42 @@ _RF_ALT_SCENARIO_TECHS = {"anaerobic_digestion", "biomethane_conversion"}
 _RF_MONEY_YEAR_SRC: dict[str, int] = {"pyrolysis": 2025}
 _RF_DEFAULT_MONEY_YEAR_SRC = 2020
 
-
-def _dea_size(plant_size: str, technology: str) -> str:
-    return (
-        _SIZE_MAP_PV[plant_size] if technology in _PV_TECHS else _SIZE_MAP[plant_size]
-    )
+# internal technology name -> `ws`-sheet name in the industrial-process-heat
+# workbook; the gas and oil boiler share one DEA sheet
+_PH_TECHS: dict[str, str] = {
+    "heat_pump_industry_125": "2.a High temp. hp Up to 125C",
+    "heat_pump_industry_150": "2.b High temp. hp Up to 150",
+    "electrode_boiler_industry": "5.1a Electric boiler steam",
+    "natural_gas_boiler_industry": "6.1 Boiler, gas and oil",
+    "oil_boiler_industry": "6.1 Boiler, gas and oil",
+    "biomass_boiler_industry": "6.2 Boiler, biomass",
+    "coal_boiler_industry": "6.3 Boiler, coal",
+}
+# costs are (par_string, multiplier_to_schema_unit), since the par labels differ
+# between the sheets
+_PH_COST_PARS_DEFAULT: dict[str, tuple[str, float]] = {
+    "capex": ("Nominal investment (*total) [MEUR/MW]", 1000.0),
+    "fopex": ("Fixed O&M  [EUR/MW_y]", 1 / 1000),
+    "vopex": ("Variable O&M [EUR/MWh]", 1.0),
+}
+_PH_COST_PARS: dict[str, dict[str, tuple[str, float]]] = {
+    "heat_pump_industry_150": {
+        "capex": ("Nominal investment (*total) [MEUR/MW]", 1000.0),
+        "fopex": ("Fixed O&M  [EUR/MW_y], from last update in 2019", 1 / 1000),
+        "vopex": ("Variable O&M [EUR/MWh], from last update in 2019", 1.0),
+    },
+    "electrode_boiler_industry": {
+        "capex": ("Nominal investment [M€/MW]", 1000.0),
+        "fopex": ("Fixed O&M [€/MJ/s/year]", 1 / 1000),  # MJ/s = MW
+        "vopex": ("Variable O&M [€/MWh]", 1.0),
+    },
+}
+# only the boilers; the heat pumps' nominal-load COP is given per temperature lift
+# instead
+_PH_EFFICIENCY_PAR = "Total efficiency, net [%], nominel load"
+# The workbook's `priceyear` column is blank for some sheets; its Index sheet
+# states "All cost data is in 2025€".
+_PH_MONEY_YEAR_SRC = 2025
 
 
 def _convert_main_unit(unit_src: str, variable: str) -> float:
@@ -438,8 +464,9 @@ class DEA(Dataset[pd.DataFrame]):
     """Danish Energy Agency (DEA) technology catalogue cost data.
 
     Covers utility-scale power/district-heating technologies, individual
-    (residential) heating installations, carbon-capture technologies, and
-    renewable-fuel production routes.
+    (residential) heating installations, carbon-capture technologies,
+    renewable-fuel production routes, and industrial process heat (boilers and
+    high-temperature heat pumps).
 
     Carbon-capture technologies are reported on a Euro/tCO2(/h) basis rather
     than Euro/kW; their rows carry `CO2_BASIS_UNITS` in the `unit` column
@@ -500,51 +527,70 @@ class DEA(Dataset[pd.DataFrame]):
         return path
 
     def _set_data(self) -> pd.DataFrame:
-        cache_path = self.path / "dea_processed.feather"
+        cache_path = self.path / f"dea_processed_{self._parser_fingerprint()}.feather"
         if cache_path.exists() and not get_active_cache_settings().overwrite_dea:
             return pd.read_feather(cache_path).set_index(INDEX_NAMES)
+        # processed caches of other parser versions are stale
+        for stale_path in self.path.glob("dea_processed*.feather"):
+            if stale_path != cache_path:
+                stale_path.unlink(missing_ok=True)
 
         financial, technical = self._load("main")
         ih_financial, ih_technical = self._load("ih")
         ccs_financial, ccs_technical = self._load("ccs")
-        rf_financial, rf_technical = self._load("rf", rf_category_fixup=True)
+        rf_financial, rf_technical = self._load("rf", category_fixup=True)
+        ph_financial, ph_technical = self._load("ph", category_fixup=True)
 
         rows: list[tuple] = []
         rows += self._parse_main(financial, technical)
         rows += self._parse_individual_heating(ih_financial, ih_technical)
         rows += self._parse_ccs(ccs_financial, ccs_technical)
         rows += self._parse_renewable_fuels(rf_financial, rf_technical)
+        rows += self._parse_process_heat(ph_financial, ph_technical)
 
         data = pd.DataFrame(rows, columns=INDEX_NAMES + VALUE_COLUMNS)
         data = data.drop_duplicates(subset=INDEX_NAMES)
         data = data.set_index(INDEX_NAMES).sort_index()
-        data.reset_index().to_feather(cache_path)
+        # write atomically, so that a parallel process never reads a half-written
+        # cache
+        temporary = cache_path.with_name(f"{cache_path.name}.{os.getpid()}.tmp")
+        data.reset_index().to_feather(temporary)
+        os.replace(temporary, cache_path)
         return data
 
+    @staticmethod
+    def _parser_fingerprint() -> str:
+        """Short hash of the parser and cost schema source code.
+
+        The processed cache stores the parsed rows under the internal technology
+        names, so it has to be rebuilt whenever the technology mappings or the
+        parsing change, e.g. when a technology is renamed. Keying the cache file by
+        this hash rebuilds it automatically; the downloaded workbooks are kept.
+        """
+        digest = hashlib.sha256()
+        for source_file in (__file__, _cost_schema.__file__):
+            digest.update(Path(source_file).read_bytes())
+        return digest.hexdigest()[:12]
+
     def _load(
-        self, source: str, rf_category_fixup: bool = False
+        self, source: str, category_fixup: bool = False
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """Load one of DEA's "alldata_flat" workbooks and split it into
         financial/technical.
 
-        Downloads the workbook to `self.path` on first use (see `_download`); subsequent
-        loads
-        read the cached local file. Mirrors the legacy script's `load_DEA`: split rows
-        by the
-        `cat` column into "Financial data" and "Energy/technical data". The
-        renewable-fuels
-        workbook's `cat` column has several whitespace-inconsistent "Financial data..."
-        variants
-        (`rf_category_fixup=True` normalizes them to "Financial data", exactly as the
-        legacy
-        script did); every other source uses `cat` values that already match exactly.
+        Downloads the workbook to `self.path` on first use (see `_download`);
+        subsequent loads read the cached local file. Rows are split by the `cat`
+        column into "Financial data" and "Energy/technical data". The `cat` column of
+        the renewable-fuels and industrial-process-heat workbooks has several
+        whitespace-inconsistent "Financial data..." variants; `category_fixup=True`
+        normalizes them to "Financial data".
         """
         filename, url = _SOURCES[source]
         file_path = self.path / filename
         if get_active_cache_settings().overwrite_dea or not file_path.exists():
             self._download(url, file_path)
         raw = self._read_source_workbook(file_path)
-        if rf_category_fixup:
+        if category_fixup:
             raw = raw.copy()
             contains_financial_data = raw["cat"].str.contains(
                 "Financial data", na=False
@@ -623,15 +669,14 @@ class DEA(Dataset[pd.DataFrame]):
             fixed_size,
         ) in _MAIN_TECHS.items():
             for plant_size in ("S", "M", "L"):
-                size = _dea_size(plant_size, technology)
+                size = _SIZE_MAP[plant_size]
                 if fixed_size is not None and size != fixed_size:
                     continue
                 label = " - ".join(
                     [dea_tech, category, dea_input, size]
                 ) + _LABEL_SUFFIXES.get(technology, "")
-                output_size = "M" if technology in _PV_TECHS else plant_size
                 rows += self._parse_main_label(
-                    financial, technical, label, technology, output_size
+                    financial, technical, label, technology, plant_size
                 )
         for technology, (label, plant_size) in _MAIN_TECHS_LITERAL.items():
             rows += self._parse_main_label(
@@ -691,7 +736,7 @@ class DEA(Dataset[pd.DataFrame]):
         for suffix in (
             ("MW_e", "MW_h") if var_label != "Variable O&M" else ("MWh_e", "MWh_h")
         ):
-            money = "MEUR" if var_label == "Nominal investment" else "Euro"
+            money = "MEUR" if var_label == "Nominal investment" else "EUR"
             year_str = "/y" if var_label == "Fixed O&M" else ""
             par = f"{var_label} (*total) [{money}/{suffix}{year_str}]"
             if (tech_rows["par"] == par).any():
@@ -962,6 +1007,61 @@ class DEA(Dataset[pd.DataFrame]):
             )
         return rows
 
+    def _parse_process_heat(
+        self, financial: pd.DataFrame, technical: pd.DataFrame
+    ) -> list[tuple]:
+        """Fills the industrial boiler and high-temperature heat pump rows.
+
+        The rows are selected by `ws` sheet, as the `Technology` labels repeat across
+        sheets. The efficiency is labelled "[%]" but reported as a fraction.
+        """
+        rows: list[tuple] = []
+        schema_units = {"capex": "Euro/kW", "fopex": "Euro/kW", "vopex": "Euro/MWh"}
+        for technology, ws in _PH_TECHS.items():
+            fin_rows = financial[financial["ws"] == ws]
+            tech_rows = technical[technical["ws"] == ws]
+            cost_pars = _PH_COST_PARS.get(technology, _PH_COST_PARS_DEFAULT)
+            for scenario, est in _SCENARIOS.items():
+                for variable, (par, multiplier) in cost_pars.items():
+                    sel = fin_rows[(fin_rows["par"] == par) & (fin_rows["est"] == est)]
+                    for _, row in sel.iterrows():
+                        rows.append(
+                            (
+                                technology,
+                                "M",
+                                scenario,
+                                variable,
+                                int(row["year"]),
+                                float(row["val"]) * multiplier,
+                                schema_units[variable],
+                                _PH_MONEY_YEAR_SRC,
+                                float(row["val"]),
+                                row["unit"],
+                            )
+                        )
+                sel = tech_rows[
+                    (tech_rows["par"] == _PH_EFFICIENCY_PAR) & (tech_rows["est"] == est)
+                ]
+                for _, row in sel.iterrows():
+                    rows.append(
+                        (
+                            technology,
+                            "M",
+                            scenario,
+                            "efficiency",
+                            int(row["year"]),
+                            float(row["val"]),
+                            "1",
+                            None,
+                            float(row["val"]),
+                            row["unit"],
+                        )
+                    )
+            rows += self._parse_lifetime_and_construction_time(
+                tech_rows, technology, "M", _SCENARIOS
+            )
+        return rows
+
     @staticmethod
     def _parse_lifetime_and_construction_time(
         tech_rows: pd.DataFrame,
@@ -1061,6 +1161,22 @@ class DEA(Dataset[pd.DataFrame]):
         """Return the parsed, standardized DEA cost/tech data (see `_cost_schema`)."""
         return self.data.copy()
 
+    def get_mean_efficiency_industry_boilers(self) -> float:
+        """Return the mean net efficiency of the industrial boilers of the
+        industrial-process-heat workbook, reference estimate of the first year. Each
+        DEA sheet counts once (the gas and oil boiler share one sheet)."""
+        boilers = {
+            ws: technology for technology, ws in _PH_TECHS.items() if "oiler" in ws
+        }
+        efficiency = self.data.xs(
+            ("ref", "efficiency"), level=("scenario", "variable")
+        )["value"]
+        efficiency = efficiency[
+            efficiency.index.get_level_values("technology").isin(boilers.values())
+        ]
+        first_year = efficiency.index.get_level_values("year").min()
+        return float(efficiency.xs(first_year, level="year").mean())
+
     def get_dh_distribution_data(self) -> pd.DataFrame:
         """Return district heating distribution-network cost/tech data, in DEA's native
         units.
@@ -1094,8 +1210,18 @@ class DEA(Dataset[pd.DataFrame]):
 
         Hydrogen production via PEMEC electrolysis for 100 MW plant,
         https://ens.dk/en/analyses-and-statistics/technology-data-renewable-fuels
+        Version: August 2026
         """
-        return [{"electricity": {"default_value": 1 / 0.526, "unit": "GW/GW"}}]
+        efficiency = 0.601  # LHV
+        return [
+            {
+                "electricity": {"default_value": 1 / efficiency, "unit": "GW/GW"},
+                "recoverable_waste_heat": {
+                    "default_value": 0.046 / efficiency,
+                    "unit": "GW/GW",
+                },
+            }
+        ]
 
     def get_conversion_factor_anaerobic_digestion(self):
         """returns the conversion factor for anaerobic digestion.
@@ -1104,11 +1230,13 @@ class DEA(Dataset[pd.DataFrame]):
         plant, Basic plant, large [~6,000 Nm3 CH4/h]), assuming a straw
         feedstock.
         https://ens.dk/en/analyses-and-statistics/technology-data-renewable-fuels
+
+        Version: August 2026
         """
         return [
             {"wet_biomass": {"default_value": 1 / 0.55, "unit": "GWh/GWh"}},
             {"electricity": {"default_value": 0.0211, "unit": "GWh/GWh"}},
-            {"heat": {"default_value": 0.0505, "unit": "GWh/GWh"}},
+            {"heat_industry_0_100": {"default_value": 0.0505, "unit": "GWh/GWh"}},
         ]
 
     def get_conversion_factor_biomethane_conversion(self):
@@ -1120,7 +1248,12 @@ class DEA(Dataset[pd.DataFrame]):
         """
         return [
             {"biomethane": {"default_value": 1 / 0.9905, "unit": "GWh/GWh"}},
-            {"heat": {"default_value": 0.1032 / 0.9905, "unit": "GWh/GWh"}},
+            {
+                "heat_industry_0_100": {
+                    "default_value": 0.1032 / 0.9905,
+                    "unit": "GWh/GWh",
+                }
+            },
         ]
 
     def get_conversion_factor_gasification(self):
@@ -1130,11 +1263,18 @@ class DEA(Dataset[pd.DataFrame]):
         (Gasifier, biomass, bio-SNG, medium - large scale), assuming a bio-SNG
         conversion efficiency of 60% and heat co-generation of 20% (2020 values).
         https://ens.dk/en/analyses-and-statistics/technology-data-renewable-fuels
+        NOTE: Not available in August 2026,
+        there only gasifier, biomass, producer gas, small-medium scale
         """
         efficiency = 0.6
         return [
             {"biomass": {"default_value": 1 / efficiency, "unit": "GWh/GWh"}},
-            {"heat": {"default_value": 0.2 / efficiency, "unit": "GWh/GWh"}},
+            {
+                "heat_industry_0_100": {
+                    "default_value": 0.2 / efficiency,
+                    "unit": "GWh/GWh",
+                }
+            },
         ]
 
     def get_conversion_factor_fischer_tropsch(self):
@@ -1144,15 +1284,19 @@ class DEA(Dataset[pd.DataFrame]):
         (Hydrogen to Jet Fuel), normalized to the oil reference carrier,
         assuming all output is kerosene-equivalent oil.
         https://ens.dk/en/analyses-and-statistics/technology-data-renewable-fuels
+
+        Hydrogen, power and heat are given per MWh of total input, so they are
+        divided by the oil output per input. The CO2 consumption is given per
+        tonne of FT liquids output, so it is only converted to energy.
         """
         oil_per_input = 0.65  # MWh oil / MWh input
-        # DEA tonFTtoGWh = 44 GWh / 3.6 (GJ->GWh not applicable, ton basis) / 1000
-        ton_ft_to_gwh = 44 / (Constants.GJ_PER_MWH * 1000)  # GWh/ton
+        co2_per_ton_ft = 4.3  # tCO2 / t FT liquids
+        ton_ft_to_gwh = 44 / (Constants.GJ_PER_MWH * 1000)  # GWh/t, LHV 44 GJ/t
         return [
             {"hydrogen": {"default_value": 0.995 / oil_per_input, "unit": "GWh/GWh"}},
             {
                 "carbon": {
-                    "default_value": (4.3 / ton_ft_to_gwh / 1000) / oil_per_input,
+                    "default_value": co2_per_ton_ft / ton_ft_to_gwh / 1000,
                     "unit": "ktCO2/GWh",
                 }
             },
@@ -1163,12 +1307,19 @@ class DEA(Dataset[pd.DataFrame]):
                 }
             },
             {
-                "district_heat": {
+                "heat_industry_100_150": {
                     "default_value": 0.25 / oil_per_input,
                     "unit": "GWh/GWh",
                 }
             },
         ]
+
+    _PYROLYSIS_BIOCHAR_OUTPUT = 0.45
+    _PYROLYSIS_OIL_OUTPUT = 0.19
+
+    def get_pyrolysis_biochar_per_oil(self) -> float:
+        """Return DEA's biochar output per unit of pyrolysis oil output."""
+        return self._PYROLYSIS_BIOCHAR_OUTPUT / self._PYROLYSIS_OIL_OUTPUT
 
     def get_conversion_factor_pyrolysis(self):
         """returns the conversion factor for pyrolysis.
@@ -1181,7 +1332,7 @@ class DEA(Dataset[pd.DataFrame]):
         total process input).
         https://ens.dk/en/analyses-and-statistics/technology-data-renewable-fuels
         """
-        biochar_output = 0.45  # MWh biochar / MWh total process input
+        biochar_output = self._PYROLYSIS_BIOCHAR_OUTPUT
         return [
             {"biomass": {"default_value": 0.96 / biochar_output, "unit": "GWh/GWh"}},
             {
@@ -1196,7 +1347,12 @@ class DEA(Dataset[pd.DataFrame]):
                     "unit": "GWh/GWh",
                 }
             },
-            {"oil": {"default_value": 0.19 / biochar_output, "unit": "GWh/GWh"}},
+            {
+                "oil": {
+                    "default_value": self._PYROLYSIS_OIL_OUTPUT / biochar_output,
+                    "unit": "GWh/GWh",
+                }
+            },
         ]
 
     def get_conversion_factor_haber_bosch(self):
@@ -1206,10 +1362,12 @@ class DEA(Dataset[pd.DataFrame]):
         Ammonia plant: Hydrogen to ammonia, excl. electrolyzer and excl.
         air-separation unit).
         https://ens.dk/en/analyses-and-statistics/technology-data-renewable-fuels
+        Version: August 2026
         """
         return [
             {"hydrogen": {"default_value": 0.95, "unit": "GWh/GWh"}},
             {"electricity": {"default_value": 0.05, "unit": "GWh/GWh"}},
+            {"heat_industry_150_200": {"default_value": 0.11, "unit": "GWh/GWh"}},
         ]
 
     def get_conversion_factor_methanol_from_hydrogen(self):
@@ -1220,6 +1378,7 @@ class DEA(Dataset[pd.DataFrame]):
         https://ens.dk/en/analyses-and-statistics/technology-data-renewable-fuels
         """
         ton_meoh_to_mwh = Constants.METHANOL_KWH_PER_KG
+        total_meoh_outout = 0.78  # MWh methanol / MWh input
         return [
             {"hydrogen": {"default_value": 6.4 / ton_meoh_to_mwh, "unit": "GWh/GWh"}},
             {
@@ -1231,6 +1390,18 @@ class DEA(Dataset[pd.DataFrame]):
             {
                 "electricity": {
                     "default_value": 0.1 / ton_meoh_to_mwh,
+                    "unit": "GWh/GWh",
+                }
+            },
+            {
+                "heat_industry_150_200": {
+                    "default_value": 0.58 / ton_meoh_to_mwh,
+                    "unit": "GWh/GWh",
+                }
+            },
+            {
+                "recoverable_waste_heat": {
+                    "default_value": 0.2 / total_meoh_outout,
                     "unit": "GWh/GWh",
                 }
             },
@@ -1252,7 +1423,7 @@ class DEA(Dataset[pd.DataFrame]):
                 }
             },
             {
-                "district_heat": {
+                "heat_industry_100_150": {
                     "default_value": 0.22 / methanol_production_biomass,
                     "unit": "GWh/GWh",
                 }
@@ -1276,26 +1447,33 @@ class DEA(Dataset[pd.DataFrame]):
         return [
             {"electricity": {"default_value": 0.8, "unit": "GWh/kilotCO2"}},
             {
-                "heat": {
+                "heat_industry_0_100": {
                     "default_value": 9.5 / Constants.GJ_PER_MWH,
                     "unit": "GWh/kilotCO2",
                 }
             },
         ]
 
-    def get_conversion_factor_SMR_CCS(self):
-        """returns the conversion factor for SMR CCS.
+    def get_conversion_factor_biomass_CCS(self):
+        """returns the conversion factor for biomass CCS.
 
         Values from the DEA technology catalogue for carbon capture,
         transport and storage (Post-combustion carbon capture retrofit -
         100 MW(th) WtE or biomass CHP plant, used as a proxy entry),
-        assuming all heat demand for the capture process is supplied from
-        natural gas.
+        supplied heat demand is 100-150°C and the output heat is recoverable waste heat.
+        This technology is used for multiple CCS applications, including SMR CCS,
+        biomass plant CCS, and natural gas turbine CCS
         https://ens.dk/en/analyses-and-statistics/technology-data-carbon-capture-transport-and-storage
         """
         return [
-            {"natural_gas": {"default_value": 0.833, "unit": "GWh/kilotCO2"}},
+            {"heat_industry_100_150": {"default_value": 0.833, "unit": "GWh/kilotCO2"}},
             {"electricity": {"default_value": 0.03, "unit": "GWh/kilotCO2"}},
+            {
+                "recoverable_waste_heat": {
+                    "default_value": 0.833,
+                    "unit": "GWh/kilotCO2",
+                }
+            },
         ]
 
     def get_conversion_factor_district_heating_grid(self):
@@ -1313,14 +1491,14 @@ class DEA(Dataset[pd.DataFrame]):
 
         Values from the DEA technology catalogue for carbon capture,
         transport and storage (Post-combustion carbon capture in a cement
-        plant), assuming the fuel-for-cement input is directly converted
+        plant), assuming the cement fuel input is directly converted
         into heat for the capture process.
         https://ens.dk/en/analyses-and-statistics/technology-data-carbon-capture-transport-and-storage
         """
         return [
             {"electricity": {"default_value": 0.025, "unit": "GWh/kilotCO2"}},
-            {"fuel_for_cement": {"default_value": 0.833, "unit": "GWh/kilotCO2"}},
-            {"district_heat": {"default_value": 1.65, "unit": "GWh/kilotCO2"}},
+            {"cement_fuel": {"default_value": 0.833, "unit": "GWh/kilotCO2"}},
+            {"recoverable_waste_heat": {"default_value": 1.65, "unit": "GWh/kilotCO2"}},
         ]
 
     def get_capture_rate_CCS(self):

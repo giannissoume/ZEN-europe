@@ -2,11 +2,69 @@
 
 from __future__ import annotations
 
+import ast
+import importlib
+import inspect
 from pathlib import Path
+from typing import cast
 
 from zen_creator import Dataset
 
 import zen_europe.datasets.datasets as datasets_module
+
+
+def _all_dataset_classes() -> list[type[Dataset]]:
+    """Return every Dataset defined in zen_europe.datasets.datasets, found by
+    file since not every subfolder is a regular package."""
+    root = Path(datasets_module.__file__).parent
+    classes: list[type[Dataset]] = []
+    for path in sorted(root.rglob("[!_]*.py")):
+        parts = path.relative_to(root).with_suffix("").parts
+        module = importlib.import_module(".".join((datasets_module.__name__, *parts)))
+        classes += [
+            cls
+            for _, cls in inspect.getmembers(module, inspect.isclass)
+            if issubclass(cls, Dataset)
+            and cls.__module__ == module.__name__
+            and not inspect.isabstract(cls)
+        ]
+    return classes
+
+
+def test_all_datasets_cite_a_url_or_doi() -> None:
+    """Building the metadata of every dataset, without loading its data,
+    raises if a source has neither url nor doi."""
+    dataset_classes = _all_dataset_classes()
+    assert dataset_classes
+    for dataset_cls in dataset_classes:
+        dataset_cls._set_metadata(dataset_cls.__new__(dataset_cls))
+
+
+# the currency and inflation conversion that every cost source needs
+ALLOWED_DATASET_IMPORTS = {"ECBInflation", "ECBDollar2Euro"}
+
+
+def test_datasets_do_not_import_other_datasets() -> None:
+    """A dataset only processes its own source; combining sources belongs in a
+    DatasetCollection. Constants and schemas of other modules may be imported."""
+    root = Path(datasets_module.__file__).parent
+    violations = []
+    for path in sorted(root.rglob("[!_]*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8-sig"))):
+            if not isinstance(node, ast.ImportFrom) or not (
+                node.module or ""
+            ).startswith(datasets_module.__name__):
+                continue
+            module = importlib.import_module(cast(str, node.module))
+            for alias in node.names:
+                imported = getattr(module, alias.name, None)
+                if (
+                    inspect.isclass(imported)
+                    and issubclass(imported, Dataset)
+                    and alias.name not in ALLOWED_DATASET_IMPORTS
+                ):
+                    violations.append(f"{path.relative_to(root)}: {alias.name}")
+    assert not violations, violations
 
 
 def _dataset_classes() -> list[type[Dataset]]:

@@ -2,15 +2,21 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from zen_europe.datasets.dataset_collections.industrial_waste_heat import (
+    IndustrialWasteHeat,
+)
 from zen_europe.datasets.dataset_collections.steel_demand import SteelDemand
+from zen_europe.datasets.dataset_collections.steel_process_emissions import (
+    SteelProcessEmissions,
+)
+from zen_europe.datasets.dataset_collections.technology_diffusion import (
+    TechnologyDiffusion,
+)
 from zen_europe.datasets.datasets.technology.agora_industry_steel import (
     AgoraIndustrySteel,
 )
 from zen_europe.datasets.datasets.technology.steel_technologies_woertler import (
     SteelTechnologiesWoertler,
-)
-from zen_europe.datasets.datasets.technology.technology_diffusion_mannhardt import (
-    TechnologyDiffusionMannhardt,
 )
 
 if TYPE_CHECKING:
@@ -48,10 +54,16 @@ class BF_BOF(ConversionTechnology):
 
     def _set_output_carrier(self) -> Attribute:
         """
-        Set the output carrier of BF-BOF to primary steel.
+        Set the output carrier of BF-BOF to primary steel and the waste heat of the
+        process.
         """
         return Attribute(
-            name="output_carrier", default_value=["primary_steel"], element=self
+            name="output_carrier",
+            default_value=[
+                "primary_steel",
+                *self.settings.operation.waste_heat_carriers,
+            ],
+            element=self,
         )
 
     # ---------- Required methods that are called during object build ----------
@@ -66,11 +78,11 @@ class BF_BOF(ConversionTechnology):
 
     def _set_conversion_factor(self) -> Attribute:
         """
-        Return the conversion factor of BF-BOF.
+        Return the conversion factor of BF-BOF, including the waste heat.
 
         """
-        agora_dataset = AgoraIndustrySteel(source_path=self.source_path)
-        return agora_dataset.get_conversion_factor(self)
+        waste_heat_dataset = IndustrialWasteHeat(self.settings, self.source_path)
+        return waste_heat_dataset.get_conversion_factor_steel(self)
 
     def _set_opex_specific_variable(self) -> Attribute:
         """
@@ -99,8 +111,9 @@ class BF_BOF(ConversionTechnology):
         Returns:
             Attribute: An Attribute object containing the carbon intensity data.
         """
-        agora_dataset = AgoraIndustrySteel(source_path=self.source_path)
-        return agora_dataset.get_carbon_intensity_technology(self)
+        return SteelProcessEmissions(
+            source_path=self.source_path
+        ).get_carbon_intensity_technology(self)
 
     def _set_capacity_existing(self) -> Attribute:
         """
@@ -129,5 +142,7 @@ class BF_BOF(ConversionTechnology):
         """
         if not self.settings.investment.use_diffusion_rates:
             return self.max_diffusion_rate
-        diffusion_rates = TechnologyDiffusionMannhardt(source_path=self.source_path)
-        return diffusion_rates.get_max_diffusion_rate(self)
+        diffusion_rates = TechnologyDiffusion(
+            settings=self.settings, source_path=self.source_path
+        )
+        return diffusion_rates.get_max_diffusion_rate(self, proxy_technology="thermal")

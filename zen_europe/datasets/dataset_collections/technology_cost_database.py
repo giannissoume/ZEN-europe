@@ -1,8 +1,8 @@
 """Aggregated technology cost database.
 
 Combines capex/opex/efficiency/lifetime/construction-time figures from
-several independent technology-cost sources (DEA, TYNDP, DIW, LUW, EUREF,
-Potencia) into a single queryable database, following the same "many
+several independent technology-cost sources (DEA, DIW, LUW, EUREF, Potencia,
+Schmidt, Victoria) into a single queryable database, following the same "many
 agencies, one schema" approach as the legacy ``agg_financial_parameters.py``
 script this class replaces.
 
@@ -44,9 +44,6 @@ from zen_europe.datasets.datasets.financial.ECB import ECBInflation
 from zen_europe.datasets.datasets.financial.euref import EUREF
 from zen_europe.datasets.datasets.financial.luw import LUW
 from zen_europe.datasets.datasets.financial.potencia import Potencia
-from zen_europe.datasets.datasets.financial.tyndp_technology_cost import (
-    TYNDPTechnologyCost,
-)
 from zen_europe.datasets.datasets.technology.storage_technologies_schmidt import (
     StorageTechnologiesSchmidt,
 )
@@ -56,7 +53,6 @@ from zen_europe.datasets.datasets.technology.storage_technologies_victoria impor
 
 _AGENCY_DATASETS: dict[str, Callable[..., Dataset[Any]]] = {
     "dea": DEA,
-    "tyndp": TYNDPTechnologyCost,
     "diw": DIW,
     "luw": LUW,
     "euref": EUREF,
@@ -88,14 +84,16 @@ class TechnologyCostDatabase(DatasetCollection):
         self.settings = settings
         self._rows_cache: dict[tuple[str, str, str | None], pd.DataFrame] = {}
         super().__init__(source_path=source_path)
-        self._inflation = ECBInflation(source_path=self.source_path)
 
     def _get_data(self) -> Dict[str, Dataset[Any]]:
-        """Load all available agency cost data sources."""
+        """Load all available agency cost data sources and the ECB inflation."""
         if self.source_path is None:
             raise ValueError("source_path must be set to load the dataset collection.")
 
-        return {name: cls(self.source_path) for name, cls in _AGENCY_DATASETS.items()}
+        agencies = {
+            name: cls(self.source_path) for name, cls in _AGENCY_DATASETS.items()
+        }
+        return {**agencies, "ecb_inflation": ECBInflation(source_path=self.source_path)}
 
     # -------- outward-facing accessors ------------------
 
@@ -230,24 +228,6 @@ class TechnologyCostDatabase(DatasetCollection):
             multiplier=self._get_pyrolysis_multiplier(element),
         )
 
-    def get_opex_specific_variable_pyrolysis(
-        self,
-        element: ConversionTechnology,
-        plant_size: str | None = None,
-        metric: str = "mean",
-    ) -> Attribute:
-        """Variable operational cost for pyrolysis, per unit of reference carrier."""
-        return self._set_technology_attribute(
-            element,
-            element.opex_specific_variable,
-            "vopex",
-            plant_size,
-            metric,
-            description="variable operational cost",
-            annual_values=False,
-            multiplier=self._get_pyrolysis_multiplier(element),
-        )
-
     def _get_pyrolysis_multiplier(self, element: ConversionTechnology) -> float:
         """Total pyrolysis output per unit of reference-carrier output.
 
@@ -319,6 +299,7 @@ class TechnologyCostDatabase(DatasetCollection):
         plant_size: str | None = None,
         metric: str = "mean",
         reference_year: int | None = None,
+        proxy_element_name: str | None = None,
     ) -> tuple[pd.Series, list[str]]:
         """Conversion efficiency [-] for `technology`, indexed by year.
 
@@ -327,8 +308,9 @@ class TechnologyCostDatabase(DatasetCollection):
         computation together with carrier-specific heating values) and has no
         single common attribute to populate across all conversion technologies.
         """
+        technology = proxy_element_name or element.name
         data = self._aggregate(
-            element.name,
+            technology,
             "efficiency",
             plant_size,
             metric,
@@ -336,62 +318,12 @@ class TechnologyCostDatabase(DatasetCollection):
         )
         optimization_years = pd.Index(element.settings.time.years)
         data = self._reindex_to_years(data, optimization_years)
-        agencies = self._extract_agencies(element.name, "efficiency", plant_size)
+        agencies = self._extract_agencies(technology, "efficiency", plant_size)
         assert not data.empty, (
-            f"No efficiency data found for technology '{element.name}' "
+            f"No efficiency data found for technology '{technology}' "
             f"at plant size '{plant_size}' in any agency dataset."
         )
         return data, agencies
-
-    def check_if_available(self, technology: str, variable: str | None = None) -> bool:
-        """Whether any agency reports data for `technology` (optionally `variable`)."""
-        for dataset in self.data.values():
-            df = cast(Any, dataset).get_costs()
-            if technology not in df.index.get_level_values("technology"):
-                continue
-            if variable is None:
-                return True
-            if variable in df.xs(technology, level="technology").index.get_level_values(
-                "variable"
-            ):
-                return True
-        return False
-
-    def export_cost_table(
-        self,
-        path: Path,
-        technologies: list[str] | None = None,
-        plant_size: str | None = None,
-        reference_year: int | None = None,
-    ) -> pd.DataFrame:
-        """Export a min/mean/max cost table (capex, fopex, vopex) to Excel.
-
-        This is the numeric-export counterpart of the legacy script's
-        `save_cost_curves`; the matplotlib `plot_cost_curves` figure export
-        was intentionally not ported.
-        """
-        reference_year = reference_year or self.settings.time.reference_year
-        if technologies is None:
-            technologies = sorted(self._available_technologies())
-
-        table: dict[tuple[str, str, str], pd.Series] = {}
-        units: dict[tuple[str, str, str], str] = {}
-        for technology in technologies:
-            for variable in COST_VARIABLES:
-                for metric in ("min", "mean", "max"):
-                    series = self._aggregate(
-                        technology, variable, plant_size, metric, reference_year
-                    )
-                    if series.empty:
-                        continue
-                    key = (technology, variable, metric)
-                    table[key] = series
-                    units[key] = self._unit_for(technology, variable, plant_size)
-        cost_df = pd.DataFrame(table).T
-        cost_df.index.names = ["technology", "variable", "metric"]
-        cost_df.insert(0, "unit", pd.Series(units))
-        cost_df.to_excel(path)
-        return cost_df
 
     # -------- aggregation internals ------------------
     def _get_attribute_data(
@@ -544,10 +476,11 @@ class TechnologyCostDatabase(DatasetCollection):
             return pd.Series(dtype=float)
 
         if variable in COST_VARIABLES:
+            inflation = cast(ECBInflation, self.data["ecb_inflation"])
             rows = rows.assign(
                 value=[
                     value
-                    * self._inflation.get_inflation_rate(
+                    * inflation.get_inflation_rate(
                         int(money_year_src), self.settings.time.price_year
                     )
                     for value, money_year_src in zip(
@@ -615,13 +548,19 @@ class TechnologyCostDatabase(DatasetCollection):
         key = (technology, variable, plant_size)
         if key not in self._rows_cache:
             self._rows_cache[key] = self._read_rows(technology, variable, plant_size)
-        return self._rows_cache[key]
+        rows = self._rows_cache[key]
+        # cite the agencies reporting data in sources.md; the loop in _read_rows
+        # and the cache do not record them
+        self.mark_used(*rows["agency"].unique())
+        return rows
 
     def _read_rows(
         self, technology: str, variable: str, plant_size: str | None
     ) -> pd.DataFrame:
         frames = []
         for agency, dataset in self.data.items():
+            if agency not in _AGENCY_DATASETS:
+                continue
             df = cast(Any, dataset).get_costs()
             size: str | slice = slice(None) if plant_size is None else plant_size
             key = (technology, size, slice(None), variable, slice(None))
@@ -657,13 +596,6 @@ class TechnologyCostDatabase(DatasetCollection):
             f" plant size {plant_size}: {rows['unit'].unique()}"
         )
         return str(rows["unit"].iloc[0])
-
-    def _available_technologies(self) -> set[str]:
-        technologies: set[str] = set()
-        for dataset in self.data.values():
-            df = cast(Any, dataset).get_costs()
-            technologies.update(df.index.get_level_values("technology"))
-        return technologies
 
     @staticmethod
     def _reindex_to_years(series: pd.Series, years: pd.Index) -> pd.Series:

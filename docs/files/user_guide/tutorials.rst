@@ -42,7 +42,7 @@ To choose the dataset name and the output location:
 This writes ``./datasets/my_dataset`` and ``./datasets/config.yaml``.
 
 After a run, open ``sources.md`` in any element folder, for example
-``data/created_models/zen-europe/set_technologies/set_conversion_technologies/photovoltaics/sources.md``,
+``data/created_models/zen-europe/set_technologies/set_conversion_technologies/photovoltaics_utility/sources.md``,
 to see where each value comes from.
 
 
@@ -153,8 +153,9 @@ all fields with their type and default value:
    * - ``data_source``
      - Choice between alternative data sources, for example the power line
        candidates or plant-level hydro capacities.
-   * - ``max_load``
-     - Seasonal and nodal availability of nuclear plants.
+   * - ``operation``
+     - Seasonal and nodal availability of nuclear plants, and the recoverable waste
+       heat of the industrial processes.
    * - ``scenario``
      - Scenarios that are added to the dataset (see Tutorial 6).
    * - ``cache``
@@ -217,7 +218,7 @@ Remove or add single elements
    settings:
      structure:
        remove_technologies: [nuclear, lignite_coal_plant]
-       set_conversion_technologies: [photovoltaics]
+       set_conversion_technologies: [photovoltaics_utility]
 
 ``remove_technologies`` accepts technologies and carriers.
 ``set_conversion_technologies``, ``set_storage_technologies``,
@@ -429,7 +430,7 @@ of writing it:
    print(list(model.conversion_technologies))
 
    # values of an attribute
-   capex = model.elements["photovoltaics"].capex_specific_conversion
+   capex = model.elements["photovoltaics_utility"].capex_specific_conversion
    print(capex.default_value, capex.unit)
    print(capex.df)
 

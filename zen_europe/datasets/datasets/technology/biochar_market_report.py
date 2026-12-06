@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pandas as pd
-from zen_creator import Attribute, ConversionTechnology, SourceInformation
+from zen_creator import ConversionTechnology
 from zen_creator.datasets.datasets.dataset import Dataset
 from zen_creator.datasets.datasets.metadata import MetaData
 
@@ -11,12 +11,14 @@ from zen_europe.utils.constants import Constants
 from zen_europe.utils.utils import (
     calculate_capacity_addition_from_cumulative,
     convert_country_names,
-    format_capacity_existing,
 )
 
 
 class BiocharMarketReport(Dataset[pd.DataFrame]):
-    """Biochar production capacity from the European Biochar Market Report."""
+    """
+    Dataset class for the biochar market report.
+
+    """
 
     name = "biochar_market_report"
 
@@ -38,11 +40,10 @@ class BiocharMarketReport(Dataset[pd.DataFrame]):
 
     def _set_data(self) -> pd.DataFrame:
         """
-        Annual biochar production capacity by region, in tonnes/year.
+        Biochar production by regions/country, p. 46.
 
-        Values for 2019-2020 are from the 2023-2024 report. Values for
-        2021-2026 are estimated from the 2025-2026 report's chart
-        (printed p. 49, PDF p. 47).
+        The values for 2019 and 2020 are from the 2023 - 2024 report,
+        while the values for 2021-2026 are from the 2025-2026 report.
         """
         biochar_capacity = {
             2019: {
@@ -94,7 +95,8 @@ class BiocharMarketReport(Dataset[pd.DataFrame]):
                 "other countries": 32500,
             },
         }
-        # Split each regional total equally among the selected countries.
+        # the relevant countries from p. 46, assume equal distribution of countries in
+        # regions
         countries_nordics = ["Denmark", "Finland", "Sweden"]
         countries_austria_switzerland = ["Austria", "Switzerland"]
         countries_other = ["France", "Spain", "United Kingdom"]
@@ -117,44 +119,12 @@ class BiocharMarketReport(Dataset[pd.DataFrame]):
         return data
 
     # -------- methods ------------------------
-    def get_capacity_existing(self, element: ConversionTechnology) -> Attribute:
+    def calculate_capacity_addition(
+        self, element: ConversionTechnology
+    ) -> pd.DataFrame:
         """
-        Convert annual biochar production capacity to GW of biochar output.
-
-        Use production capacity rather than actual annual production.
+        Returns the yearly additions of biochar production capacity per country
+        (GW of biochar), from the cumulative production of the report.
         """
-        attr = element.capacity_existing
         addition = calculate_capacity_addition_from_cumulative(self.data, element)
-        data = addition * Constants.BIOCHAR_GWH_PER_TON / 8760  # GW
-        capacity_existing = data
-        capacity_existing = capacity_existing.stack()
-        capacity_existing = format_capacity_existing(capacity_existing)
-        return attr.set_data(
-            default_value=0,
-            df=capacity_existing,
-            unit="GW",
-            source=SourceInformation(
-                description=(
-                    "Existing pyrolysis capacity is based on regional chart estimates, "
-                    "split equally among the selected countries. The 2019–2020 "
-                    "estimates are attributed to the 2023/2024 edition; the exact "
-                    "chart values have not been independently verified. Annual "
-                    "biochar capacity is converted to GW using "
-                    "25 GJ/t and 8760 h/year. The report covers plants intended for "
-                    "carbon removal; model output can supply soil application or fuel "
-                    "substitution."
-                ),
-                metadata={
-                    "2019–2020 historical estimates": MetaData(
-                        name="biochar_market_report_2023_2024",
-                        title="European Biochar Market Report 2023/2024",
-                        author=["European Biochar Industry Consortium"],
-                        publication="European Biochar Industry Consortium",
-                        publication_year=2024,
-                        url="https://www.biochareurope.eu/market-report",
-                        note="Publisher's report request page.",
-                    ),
-                    "2021–2026 chart estimates": self.metadata,
-                },
-            ),
-        )
+        return addition * Constants.BIOCHAR_GWH_PER_TON / Constants.HOURS_PER_YEAR

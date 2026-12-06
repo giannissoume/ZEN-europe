@@ -5,6 +5,9 @@ from zen_creator import AssumptionInformation, Attribute, ConversionTechnology
 from zen_europe.datasets.dataset_collections.liming_oae_parameters import (
     LimingOaeParameters,
 )
+from zen_europe.datasets.dataset_collections.technology_diffusion import (
+    TechnologyDiffusion,
+)
 
 
 class LimeProductionCCS(ConversionTechnology):
@@ -83,7 +86,12 @@ class LimeProductionCCS(ConversionTechnology):
                 "investment.use_inf_spillover_rate: true. Finite spillover adds "
                 "local diffusion limits that restrict use of the regional allowance."
             )
-        return self._parameters().get_max_diffusion_rate(self)
+        if self.settings.liming_oae.rollout_annual_diffusion_rate is not None:
+            return self._parameters().get_fixed_diffusion_rate(self)
+        diffusion = TechnologyDiffusion(
+            settings=self.settings, source_path=self.source_path
+        )
+        return diffusion.get_max_diffusion_rate(self, proxy_technology="thermal")
 
     def _set_capacity_addition_unbounded(self) -> Attribute:
         kilns = self.settings.liming_oae.rollout_kilns_per_four_years

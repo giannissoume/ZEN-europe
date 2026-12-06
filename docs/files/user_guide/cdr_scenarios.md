@@ -25,7 +25,9 @@ input bundles.
 For new variants that use the defaults, both OAE pathways are first eligible
 in 2034. Seawater mineralization uses `reference_carrier = hydrogen` and
 `capacity_addition_unbounded = 0`. Liming uses a 13% annual
-`max_diffusion_rate` when a rollout is enabled.
+`max_diffusion_rate` when a rollout is enabled. A variant can set either pathway's
+`rollout_annual_diffusion_rate` to `null` to use the upstream thermal proxy.
+The existing comparison variants retain their explicit or default rates.
 
 The existing comparison variants, including the standalone OAE variants
 listed above, keep their original settings in `data/models.yaml`. The
@@ -42,9 +44,8 @@ electrochemical rollout. The coastal capacity limits still apply.
 The sensitivity provides one shared allowance per four-year investment period
 from 2030, plus the native diffusion term from earlier builds. The optimizer
 can split the allowance among eligible coastal countries or use it in one
-country. Unused allowance expires each period. The 13% annual medium-category
-rate from `TechnologyDiffusionMannhardt`, also used for baseline electrolysis,
-is an engineering proxy for this pathway.
+country. Unused allowance expires each period. The 13% annual rate was chosen
+from the former Mannhardt medium category and is retained for this comparison.
 
 The default allowance uses Chen et al.'s 100,000 tCO₂/year plant design.
 At 1.5 t of olivine per tCO₂ and 90% uptime, this is
@@ -86,8 +87,8 @@ zen-europe --model bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference_e
 For the immediate ERW comparison, use the same model name without
 `_erw_delayed`. The selected variant enables delayed ERW and immediate
 liming uptake. Both OAE pathways are first eligible in 2034. Liming uses the provisional
-two-kiln allowance and 13% annual `max_diffusion_rate`, the medium category
-used for baseline electrolysis. The historical olivine-reference parent
+two-kiln allowance and the 13% annual `max_diffusion_rate` chosen for the
+comparison. The historical olivine-reference parent
 uses 4.5% for liming and a different seawater rollout. The archived matched
 Euler pair (jobs 22831067 and 22831068) held liming diffusion fixed at 4.5%.
 
@@ -95,7 +96,9 @@ Seawater mineralization uses `hydrogen` as its `reference_carrier`.
 Its capacity is measured in MW of hydrogen output. Inputs, removal and
 costs use that same basis. With `capacity_addition_unbounded = 0`,
 new capacity draws on earlier seawater builds and the native
-`market_share_unbounded` of 2% of qualifying prior hydrogen capacity.
+`market_share_unbounded` applied to qualifying prior hydrogen capacity.
+Archived runs used 2%; upstream v2.12.1 fits the common share from historical
+capacity additions.
 SMR and electrolysis can contribute, and seawater capacity can contribute
 to their later limits. The default `electrochemical_oae.discharge_loss_fraction: 0`
 is a ZEN-Europe assumption, not a measured site value or a default from

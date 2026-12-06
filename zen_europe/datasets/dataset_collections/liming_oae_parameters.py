@@ -336,7 +336,7 @@ class LimingOaeParameters(DatasetCollection):
             "and geological storage separately.",
         )
 
-    def get_max_diffusion_rate(self, element) -> Attribute:
+    def get_fixed_diffusion_rate(self, element) -> Attribute:
         """Set the annual growth proxy for dedicated production capacity."""
         rate = element.settings.liming_oae.rollout_annual_diffusion_rate
         return self._attribute(
@@ -344,9 +344,7 @@ class LimingOaeParameters(DatasetCollection):
             "max_diffusion_rate",
             rate,
             "1",
-            f"Assume {rate:.1%} annual diffusion for OAE lime production. "
-            "The default 13% follows Mannhardt's medium category, "
-            "as used for baseline electrolysis.",
+            f"Assume {rate:.1%} annual diffusion for OAE lime production.",
         )
 
     def get_capacity_addition_unbounded(self, element, kilns: float) -> Attribute:
@@ -389,12 +387,7 @@ class LimingOaeParameters(DatasetCollection):
             rate = self._value("allowance", "concentration_g_per_m3") * self._value(
                 "allowance", "receiving_layer_m"
             )
-            limit = (
-                areas
-                * rate
-                * cfg.eligible_area_fraction
-                / Constants.HOURS_PER_YEAR
-            )
+            limit = areas * rate * cfg.eligible_area_fraction / Constants.HOURS_PER_YEAR
             description = (
                 f"Main-territory EEZ area times {rate:g} t dry hydrate/km2/year "
                 "and an eligible fraction of "

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
-import pandas as pd
-
+from zen_europe.datasets.dataset_collections.technology_diffusion import (
+    TechnologyDiffusion,
+)
 from zen_europe.datasets.datasets.technology.CO2_storage_costs_ZEP import (
     CO2StorageCostsZEP,
 )
@@ -15,9 +16,6 @@ from zen_europe.datasets.datasets.technology.IOGP_carbon_storage_projects import
 )
 from zen_europe.datasets.datasets.technology.northern_lights_costs import (
     NorthernLightsCosts,
-)
-from zen_europe.datasets.datasets.technology.technology_diffusion_mannhardt import (
-    TechnologyDiffusionMannhardt,
 )
 
 if TYPE_CHECKING:
@@ -187,7 +185,11 @@ class CarbonStorage(ConversionTechnology):
             )
             return OG_extraction_db.get_capacity_limit_carbon_storage(self)
         attr = self.capacity_limit
-        data = cast(pd.Series, self.capacity_existing.df).groupby("node").sum()
+        # today's projects, also when existing capacities are not used
+        iogp_projects = IOGPCarbonStorageProjects(
+            settings=self.settings, source_path=self.source_path
+        )
+        data = iogp_projects.calculate_capacity_existing().groupby("node").sum()
         data.name = "capacity_limit"
         attr.set_data(
             default_value=0,
@@ -199,9 +201,7 @@ class CarbonStorage(ConversionTechnology):
                     "existing capacity from the IOGP report, which includes "
                     "all planned and under construction projects. "
                 ),
-                metadata=cast(
-                    SourceInformation, self.capacity_existing.sources[-1]
-                ).metadata,
+                metadata=iogp_projects.metadata,
             ),
         )
         return attr
@@ -212,8 +212,10 @@ class CarbonStorage(ConversionTechnology):
         """
         if not self.settings.investment.use_diffusion_rates:
             return self.max_diffusion_rate
-        diffusion_rates = TechnologyDiffusionMannhardt(source_path=self.source_path)
-        return diffusion_rates.get_max_diffusion_rate(self)
+        diffusion_rates = TechnologyDiffusion(
+            settings=self.settings, source_path=self.source_path
+        )
+        return diffusion_rates.get_max_diffusion_rate(self, proxy_technology="thermal")
 
     def _set_capacity_addition_unbounded(self) -> Attribute:
         """
