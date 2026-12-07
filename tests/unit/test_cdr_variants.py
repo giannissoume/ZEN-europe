@@ -16,6 +16,7 @@ HYDROGEN_DELAYED = (
     "bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference_erw_delayed"
 )
 FOUNDATION = "cdr_foundation_2034"
+OFFSHORE_WIND_SENSITIVITY = "cdr_foundation_2034_offshore_wind"
 
 VARIANTS = {
     "baseline": (False, False, False, False),
@@ -36,6 +37,7 @@ VARIANTS = {
     ),
     HYDROGEN_DELAYED: (True, True, True, True),
     FOUNDATION: (True, True, True, True),
+    OFFSHORE_WIND_SENSITIVITY: (True, True, True, True),
     "bcr_erw_oae_liming_delayed": (True, True, True, False),
 }
 
@@ -135,6 +137,21 @@ def test_foundation_only_overrides_oae_diffusion_rates():
         assert foundation_patch[pathway][rate] is None
         expected[pathway][rate] = None
     assert foundation.model_dump() == expected
+
+
+def test_offshore_wind_sensitivity_only_changes_seawater_proxy():
+    config = DATA_PATH / "zen_europe_config.yaml"
+    variants = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    foundation = Settings.load_from_yaml(
+        config, patch=variants.settings_patch(FOUNDATION)
+    ).model_dump()
+    sensitivity = Settings.load_from_yaml(
+        config, patch=variants.settings_patch(OFFSHORE_WIND_SENSITIVITY)
+    ).model_dump()
+
+    assert foundation["electrochemical_oae"]["diffusion_proxy"] == "thermal"
+    foundation["electrochemical_oae"]["diffusion_proxy"] = "wind_offshore"
+    assert sensitivity == foundation
 
 
 def test_selected_combined_variant_delays_only_erw(tmp_path):

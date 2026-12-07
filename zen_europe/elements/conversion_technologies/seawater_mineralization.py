@@ -57,8 +57,8 @@ class SeawaterMineralization(ConversionTechnology):
         if not self.settings.investment.use_diffusion_rates:
             return self.max_diffusion_rate
         investment = self.settings.investment
-        rollout = self.settings.electrochemical_oae.regional_rollout_tco2_per_year
-        if rollout is None:
+        rollout = self.settings.electrochemical_oae
+        if rollout.regional_rollout_tco2_per_year is None:
             return self.max_diffusion_rate
         if not investment.use_inf_spillover_rate:
             raise ValueError(
@@ -66,7 +66,7 @@ class SeawaterMineralization(ConversionTechnology):
                 "investment.use_inf_spillover_rate: true. Finite spillover adds "
                 "local diffusion limits that restrict use of the regional allowance."
             )
-        rate = self.settings.electrochemical_oae.rollout_annual_diffusion_rate
+        rate = rollout.rollout_annual_diffusion_rate
         if rate is not None:
             return self.max_diffusion_rate.set_data(
                 default_value=rate,
@@ -78,6 +78,10 @@ class SeawaterMineralization(ConversionTechnology):
         diffusion = TechnologyDiffusion(
             settings=self.settings, source_path=self.source_path
         )
+        if rollout.diffusion_proxy == "wind_offshore":
+            return diffusion.get_max_diffusion_rate(
+                self, proxy_technology="wind_offshore"
+            )
         return diffusion.get_max_diffusion_rate(self, proxy_technology="thermal")
 
     def _set_capacity_addition_unbounded(self) -> Attribute:

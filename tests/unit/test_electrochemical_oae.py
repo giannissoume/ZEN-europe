@@ -179,7 +179,8 @@ def test_28_node_capacity_and_existing_hydrogen_references():
         "delivery_km": 100,
         "first_available_year": 2034,
         "regional_rollout_tco2_per_year": 0,
-        "rollout_annual_diffusion_rate": 0.13,
+        "rollout_annual_diffusion_rate": None,
+        "diffusion_proxy": "thermal",
         "plant_lifetime_years": 20,
         "assumed_cost_year": 2025,
         "discharge_loss_fraction": 0,
@@ -244,10 +245,22 @@ def test_rollout_variant_changes_only_electrochemical_deployment():
     assert plant.capacity_limit.df.equals(original.capacity_limit.df)
 
 
-@pytest.mark.parametrize("rate", [0.0, 0.07, None])
-def test_rollout_rate_selects_fixed_assumption_or_thermal_proxy(rate):
+@pytest.mark.parametrize(
+    "rate, proxy",
+    [
+        (0.0, "thermal"),
+        (0.07, "wind_offshore"),
+        (None, "thermal"),
+        (None, "wind_offshore"),
+    ],
+)
+def test_rollout_rate_selects_fixed_assumption_or_fitted_proxy(rate, proxy):
     model = variant(
-        ROLLOUT_VARIANT, electrochemical_oae={"rollout_annual_diffusion_rate": rate}
+        ROLLOUT_VARIANT,
+        electrochemical_oae={
+            "rollout_annual_diffusion_rate": rate,
+            "diffusion_proxy": proxy,
+        },
     )
     plant = model.elements["seawater_mineralization"]
     # Test the choice of calibration, independently of the external capacity data.
@@ -259,7 +272,7 @@ def test_rollout_rate_selects_fixed_assumption_or_thermal_proxy(rate):
         get_rate = calibration.return_value.get_max_diffusion_rate
         if rate is None:
             assert plant._set_max_diffusion_rate() is get_rate.return_value
-            get_rate.assert_called_once_with(plant, proxy_technology="thermal")
+            get_rate.assert_called_once_with(plant, proxy_technology=proxy)
         else:
             assert plant.max_diffusion_rate.default_value == rate
             calibration.assert_not_called()

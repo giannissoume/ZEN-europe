@@ -18,10 +18,11 @@ class ElectrochemicalOaeSettings(SettingsCategory):
     regional_rollout_tco2_per_year: float | None = Field(
         default=0, ge=0, allow_inf_nan=False
     )
-    # The historical comparison uses 13%; None uses the calibrated thermal proxy.
+    # None uses the fitted proxy. Historical variants can specify a fixed rate.
     rollout_annual_diffusion_rate: float | None = Field(
-        default=0.13, ge=0, allow_inf_nan=False
+        default=None, ge=0, allow_inf_nan=False
     )
+    diffusion_proxy: Literal["thermal", "wind_offshore"] = "thermal"
     plant_lifetime_years: int = Field(default=20, gt=0)
     assumed_cost_year: int = Field(default=2025, ge=1)
     discharge_loss_fraction: float = Field(default=0, ge=0, le=1, allow_inf_nan=False)

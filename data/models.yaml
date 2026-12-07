@@ -219,6 +219,7 @@ models:
     settings:
       electrochemical_oae:
         regional_rollout_tco2_per_year: 100000
+        rollout_annual_diffusion_rate: 0.13
 
   bcr_erw_oae_electrochemical_rollout_2034:
     extends: bcr_erw_oae_electrochemical_rollout
@@ -258,6 +259,12 @@ models:
         rollout_annual_diffusion_rate: null
       liming_oae:
         rollout_annual_diffusion_rate: null
+
+  cdr_foundation_2034_offshore_wind:
+    extends: cdr_foundation_2034
+    settings:
+      electrochemical_oae:
+        diffusion_proxy: wind_offshore
 
   bcr_erw_oae_liming_delayed:
     extends: bcr_erw_oae

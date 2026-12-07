@@ -15,7 +15,8 @@ and how to override them.
 
 The branch's `baseline` variant disables soil biochar application and
 retains biochar-to-hard-coal substitution. The branch's generation config
-uses 2026–2050 on a four-year grid. Consult the generated element
+uses 2026–2050 on a four-year grid with 35 aggregated operating time steps per
+model year. Consult the generated element
 `sources.md` for default values, derivations and source notes. The 22-unit
 rollout comparisons use project-specific overrides in the archived Euler
 input bundles.
@@ -28,18 +29,18 @@ Producing biochar does not itself earn a soil removal credit.
 
 The v2.12.1 sector coverage and diffusion fit apply to these variants. In
 particular, pyrolysis uses the fitted thermal proxy and conventional electrolysis
-uses the offshore-wind proxy. Neither is required to match the fixed 13% seawater
-rollout assumption. Changes in deployment relative to archived runs therefore do
-not, by themselves, imply a change in yields or carbon accounting.
+uses the offshore-wind proxy. The historical seawater rollout comparisons
+specify a fixed 13% rate.
 
 ## Defaults for new OAE variants
 
 For new variants that use the defaults, both OAE pathways are first eligible
 in 2034. Seawater mineralization uses `reference_carrier = hydrogen` and
-`capacity_addition_unbounded = 0`. Liming uses a 13% annual
-`max_diffusion_rate` when a rollout is enabled. A variant can set either pathway's
-`rollout_annual_diffusion_rate` to `null` to use the upstream thermal proxy.
-The existing comparison variants retain their explicit or default rates.
+`capacity_addition_unbounded = 0`. When diffusion is active, seawater
+mineralization defaults to the fitted thermal rate. Liming uses a 13% annual
+`max_diffusion_rate` when a rollout is
+enabled. Set its `rollout_annual_diffusion_rate` to `null` to use the fitted
+thermal rate.
 
 The existing comparison variants, including the standalone OAE variants
 listed above, keep their original settings in `data/models.yaml`. The
@@ -100,14 +101,22 @@ zen-europe --model cdr_foundation_2034
 
 `cdr_foundation_2034` inherits the hydrogen-reference variant with delayed
 ERW documented below. It sets both OAE diffusion rates to `null` to select
-the fitted thermal proxy, which pyrolysis also uses. The system-wide
-market share allowance uses the v2.12.1 fit.
+their fitted thermal rates. The thermal proxy represents the build-out of the
+integrated seawater mineralization plant, including site-specific mineral
+handling and treatment. The system-wide market share allowance uses the
+v2.12.1 fit.
 
 Both OAE pathways first become eligible in 2034. Seawater mineralization
 uses MW of hydrogen output and has zero independent build allowance.
 Liming uses immediate uptake and the provisional allowance of two kiln
 equivalents per four-year block. Use the foundation dataset's paired
 `config.yaml` to solve with delayed ERW.
+
+`cdr_foundation_2034_offshore_wind` inherits the foundation and changes
+only `electrochemical_oae.diffusion_proxy` to `wind_offshore`. This uses the
+same fit as conventional electrolysis and tests faster replication of the
+electrolyzer equipment. Generate both variants with the same configuration
+to compare deployment under the two proxies.
 
 ## Historical hydrogen-reference comparison with delayed ERW
 
