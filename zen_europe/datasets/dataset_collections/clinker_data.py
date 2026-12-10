@@ -29,6 +29,10 @@ from zen_europe.datasets.datasets.carrier.aidres import Aidres
 from zen_europe.datasets.datasets.carrier.british_geological_survey import (
     BritishGeologicalSurvey,
 )
+from zen_europe.datasets.datasets.technology.cement_limestone_reference import (
+    LIMESTONE_BASIS_SOURCES,
+    LIMESTONE_T_PER_T_CLINKER,
+)
 from zen_europe.datasets.datasets.technology.ecra_technology_papers import (
     ECRATechnologyPapers,
 )
@@ -130,9 +134,18 @@ class ClinkerData(DatasetCollection):
         fuel_consumption_kiln = me_dataset.get_fuel_consumption_cement_kiln()
         cf = [
             {
+                "clinker": {
+                    "default_value": 1 / LIMESTONE_T_PER_T_CLINKER,
+                    "unit": "tproduct/tproduct",
+                }
+            },
+            {
                 "electricity": {
                     "default_value": (
-                        0.29 / (Constants.GJ_PER_MWH * 1000) / cement_to_clinker
+                        0.29
+                        / (Constants.GJ_PER_MWH * 1000)
+                        / cement_to_clinker
+                        / LIMESTONE_T_PER_T_CLINKER
                     ),
                     "unit": "GWh/tproduct",
                 }
@@ -140,7 +153,9 @@ class ClinkerData(DatasetCollection):
             {
                 "fuel_for_cement": {
                     "default_value": (
-                        fuel_consumption_kiln / (Constants.GJ_PER_MWH * 1000)
+                        fuel_consumption_kiln
+                        / (Constants.GJ_PER_MWH * 1000)
+                        / LIMESTONE_T_PER_T_CLINKER
                     ),
                     "unit": "GWh/tproduct",
                 }
@@ -155,14 +170,41 @@ class ClinkerData(DatasetCollection):
                     "clinker  (Material Economics) and an "
                     "electricity consumption of 0.29 GJ per ton of cement (AIDRES), "
                     "rescaled to a clinker basis via the AIDRES "
-                    "clinker-to-cement ratio of 0.70."
+                    "clinker-to-cement ratio of 0.70. Each t clinker uses "
+                    "1.60 t raw meal (CEMCAP D4.6 Table 3.1) times its 0.78 "
+                    "carbonate fraction (CEMCAP D4.2) as a limestone proxy "
+                    "with no grade adjustment. All flows are per tonne limestone."
                     " The reference cement fuel is hard coal, which can be substituted "
                     "by other fuels in the model ('<x>_to_cement_fuel')."
                 ),
-                metadata=self.metadata,
+                metadata={**self.metadata, **LIMESTONE_BASIS_SOURCES},
             ),
         )
         return attr
+
+    def get_carbon_intensity_cement_kiln(
+        self, element: ConversionTechnology
+    ) -> Attribute:
+        """Process emissions per tonne of limestone reference flow."""
+        material_economics = cast(MaterialEconomics, self.data["material_economics"])
+        return element.carbon_intensity_technology.set_data(
+            default_value=(
+                material_economics.PROCESS_CO2_T_PER_T_CLINKER
+                / LIMESTONE_T_PER_T_CLINKER
+            ),
+            unit="ton/tproduct",
+            source=SourceInformation(
+                description=(
+                    "Material Economics process emissions per tonne clinker, "
+                    "expressed per tonne limestone input. The carbonate proxy "
+                    "does not change the process-emissions inventory."
+                ),
+                metadata={
+                    material_economics.name: material_economics.metadata,
+                    **LIMESTONE_BASIS_SOURCES,
+                },
+            ),
+        )
 
     def get_retrofit_flow_coupling_factor(
         self, element: RetrofittingTechnology
@@ -172,8 +214,8 @@ class ClinkerData(DatasetCollection):
 
         The factor limits the fuel a cement fuel technology supplies to the share of
         the kiln fuel demand that this fuel can cover at most. It is therefore the
-        product of the substitution potential of the fuel and the fuel consumption of
-        the cement kiln, both per ton of clinker.
+        product of the substitution share and the kiln fuel intensity, expressed
+        per tonne of the base technology's reference flow (limestone input).
         """
         attr = element.retrofit_flow_coupling_factor
         me_dataset = cast(MaterialEconomics, self.data["material_economics"])
@@ -185,6 +227,7 @@ class ClinkerData(DatasetCollection):
                 substitution_potential
                 * fuel_consumption_kiln
                 / (Constants.GJ_PER_MWH * 1000)
+                / LIMESTONE_T_PER_T_CLINKER
             ),
             unit="GWh/tproduct",
             source=SourceInformation(
@@ -194,9 +237,10 @@ class ClinkerData(DatasetCollection):
                     f"({substitution_potential:.0%} of the kiln fuel demand, ECRA "
                     "(2022), Technology Papers 2022) and the fuel consumption of the "
                     "cement kiln of 3.7 GJ per ton of clinker (Material Economics "
-                    "(2019), 'Industrial Transformation 2050')."
+                    "(2019), 'Industrial Transformation 2050'), divided by the "
+                    "1.248 tonnes limestone input per tonne clinker."
                 ),
-                metadata=self.metadata,
+                metadata={**self.metadata, **LIMESTONE_BASIS_SOURCES},
             ),
         )
         return attr
@@ -213,9 +257,9 @@ class ClinkerData(DatasetCollection):
         aidres_dataset = cast(Aidres, self.data["aidres"])
         me_dataset = cast(MaterialEconomics, self.data["material_economics"])
         share = aidres_dataset.get_share_capacity_existing_cement_fuel()
-        assert (
-            element.name in share
-        ), f"Existing capacity share for {element.name} not found."
+        assert element.name in share, (
+            f"Existing capacity share for {element.name} not found."
+        )
         clinker_element = element.model.carriers["clinker"]
         clinker_demand = self._calculate_clinker_demand(clinker_element)
         clinker2fuel = me_dataset.get_fuel_consumption_cement_kiln() / 3600  # GWh/t

@@ -207,6 +207,9 @@ models:
         reference_carrier: hydrogen
         regional_rollout_tco2_per_year: 0
       liming_oae:
+        # Candidate for the paired comparison: shared limestone market, no fixed
+        # head start. Set to 2 for the 48.5 t limestone/h four-year sensitivity.
+        rollout_kilns_per_four_years: 0
         rollout_annual_diffusion_rate: 0.13
 
   bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference_erw_delayed:

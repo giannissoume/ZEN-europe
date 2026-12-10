@@ -18,7 +18,7 @@ ELECTRO = "seawater_mineralization"
 HYDRATE = "hydrated_lime"
 MARINE_HYDRATE = "hydrated_lime_for_application"
 STORAGE = "fixture_storage"
-FOUR_YEAR_TPH = 2 * 300 / 24 * (74.1 / 56.08)
+FOUR_YEAR_TPH = 2 * 300 / 24 * 1.94  # limestone input nameplate
 ELECTRO_TPH = 100_000 * 1.5 / (8760 * 0.90)
 SERVICE_TPH = 200
 HOURS = 8760
@@ -82,7 +82,7 @@ def build(case):
         kiln = model.elements[KILN]
         app = model.elements[APP]
         bridge = model.elements[BRIDGE]
-        assert kiln.reference_carrier.default_value == [HYDRATE]
+        assert kiln.reference_carrier.default_value == ["limestone"]
         for tech in (app, bridge):
             assert tech.reference_carrier.default_value == [MARINE_HYDRATE]
 
@@ -103,7 +103,7 @@ def build(case):
         storage_limits = {"DE": 80, "FR": 0, "CH": 80}
         if case.sharing:
             # Each coastal storage outlet can support only 75% of the first allowance.
-            cap = FOUR_YEAR_TPH * 0.95 * 0.75 * coeff["carbon"]
+            cap = FOUR_YEAR_TPH / coeff["limestone"] * 0.95 * 0.75 * coeff["carbon"]
             storage_limits |= {"DE": cap, "FR": cap}
         model.elements[STORAGE].capacity_limit.set_data(
             df=pd.Series(
@@ -134,16 +134,21 @@ def build(case):
                         unit="tproduct/h",
                         source=source,
                     )
-        if case.same_reference == APP:
-            app.reference_carrier.set_data(default_value=[HYDRATE], source=source)
-            app.input_carrier.set_data(
-                default_value=[HYDRATE, "truck_mileage", "diesel"], source=source
+        if case.same_reference:
+            # Counterfactual only: put the idle service into the limestone
+            # market with a mock 1:1 co-input. Keep its hydrate flows intact.
+            service = model.elements[case.same_reference]
+            service.reference_carrier.set_data(
+                default_value=["limestone"], source=source
             )
-        if case.same_reference == BRIDGE:
-            bridge.reference_carrier.set_data(default_value=[HYDRATE], source=source)
-            bridge.conversion_factor.set_data(
+            service.input_carrier.set_data(
+                default_value=[*service.input_carrier.default_value, "limestone"],
+                source=source,
+            )
+            service.conversion_factor.set_data(
                 default_value=[
-                    {MARINE_HYDRATE: {"default_value": 1, "unit": "tproduct/tproduct"}}
+                    *service.conversion_factor.default_value,
+                    {MARINE_HYDRATE: {"default_value": 1, "unit": "tproduct/tproduct"}},
                 ],
                 source=source,
             )
@@ -229,12 +234,11 @@ def check(payload):
         electro_add = capacity(ds, "capacity_addition", ELECTRO)
         produced = flow("output", KILN, HYDRATE)
         rock = flow("input", ELECTRO, "olivine")
-        applied_ref = HYDRATE if case.same_reference == APP else MARINE_HYDRATE
-        applied = flow("input", APP, applied_ref)
+        applied = flow("input", APP, MARINE_HYDRATE)
         bridge_in = flow("input", BRIDGE, HYDRATE)
         bridge_out = flow("output", BRIDGE, MARINE_HYDRATE)
         close(applied, produced)
-        close(bridge_in, 0 if case.same_reference == APP else applied)
+        close(bridge_in, applied)
         close(bridge_out, bridge_in)
         close(flow("input", APP, "diesel", 1), applied * c["diesel"])
         close(flow("input", APP, "truck_mileage", 1e6), applied * 100)
@@ -257,7 +261,7 @@ def check(payload):
 
         if not case.parent:
             close(params.max_diffusion_rate.sel(set_technologies=KILN), 0.045)
-            close(produced, capacity(ds, "capacity", KILN) * 0.95)
+            close(produced * c["limestone"], capacity(ds, "capacity", KILN) * 0.95)
             allowance = FOUR_YEAR_TPH * case.interval / 4
             per_node = params.capacity_addition_unbounded.sel(set_technologies=KILN)
             close(per_node.item() * 1000 * len(case.nodes), allowance)
@@ -307,7 +311,9 @@ def check(payload):
         for tech, expected in (
             (
                 KILN,
-                capacity(ds, "capacity", KILN) * c["production_fixed_opex"]
+                capacity(ds, "capacity", KILN)
+                / c["limestone"]
+                * c["production_fixed_opex"]
                 + produced * HOURS * c["production_variable_opex"],
             ),
             (APP, applied * HOURS * c["application_variable_opex"]),
@@ -345,7 +351,7 @@ def check(payload):
                 {
                     "case": case.name,
                     "years": case.years,
-                    "liming_addition_tph": kiln_add.sum(axis=0).tolist(),
+                    "liming_addition_t_limestone_per_h": kiln_add.sum(axis=0).tolist(),
                     "electrochemical_addition_tph": electro_add.sum(axis=0).tolist(),
                     "application_tph": applied.sum(axis=0).tolist(),
                     "captured_tco2_per_year": (captured.sum(axis=0) * HOURS).tolist(),

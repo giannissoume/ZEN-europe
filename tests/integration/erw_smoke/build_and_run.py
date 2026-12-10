@@ -203,7 +203,14 @@ def build_dataset(
             }
         )
         if not model.settings.basalt_erw.use_delayed_removal:
-            assert math.isclose(coefficients["removal_tco2_per_t"], 0.0525 * 0.775)
+            from zen_europe.datasets.datasets.technology.cobo_field_weathering import (
+                CoboFieldWeathering,
+            )
+
+            assert math.isclose(
+                coefficients["removal_tco2_per_t"],
+                CoboFieldWeathering.REMOVAL_POTENTIAL,
+            )
     if include_biochar:
         # Isolate downstream delivery/land accounting from pyrolysis in this test.
         # The production biochar carrier still prohibits imports.

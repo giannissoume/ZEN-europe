@@ -27,10 +27,9 @@ in 2034. Seawater mineralization uses `reference_carrier = hydrogen` and
 `capacity_addition_unbounded = 0`. Liming uses a 13% annual
 `max_diffusion_rate` when a rollout is enabled.
 
-The existing comparison variants, including the standalone OAE variants
-listed above, keep their original settings in `data/models.yaml`. The
-selected combined variant enables delayed ERW and uses the provisional
-liming allowance described below.
+The standalone variants keep their start and rollout settings. The cement
+sector owns the shared limestone carrier described below, and liming requires
+cement. Archived inputs and results retain their original bases.
 
 ## Historical olivine-reference rollout
 
@@ -85,11 +84,13 @@ zen-europe --model bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference_e
 
 For the immediate ERW comparison, use the same model name without
 `_erw_delayed`. The selected variant enables delayed ERW and immediate
-liming uptake. Both OAE pathways are first eligible in 2034. Liming uses the provisional
-two-kiln allowance and 13% annual `max_diffusion_rate`, the medium category
+liming uptake. Both OAE pathways are first eligible in 2034. Liming uses
+the shared limestone market and 13% annual `max_diffusion_rate`, the medium category
 used for baseline electrolysis. The historical olivine-reference parent
 uses 4.5% for liming and a different seawater rollout. The archived matched
-Euler pair (jobs 22831067 and 22831068) held liming diffusion fixed at 4.5%.
+Euler pair (jobs 22831067 and 22831068) held liming diffusion fixed at 4.5%
+with the old hydrate-reference kiln. Job 22831068 is the hydrogen-market
+precedent, not a shared-limestone run.
 
 Seawater mineralization uses `hydrogen` as its `reference_carrier`.
 Its capacity is measured in MW of hydrogen output. Inputs, removal and
@@ -105,6 +106,61 @@ below for delayed ERW.
 
 From the repository root, run the hydrogen-reference smoke check with
 `PYTHONPATH=. python tests/integration/electrochemical_oae_smoke/check_hydrogen_reference.py /tmp/hydrogen-check --solver-cli /path/to/zen-garden`.
+
+### Shared limestone: deployment and cost
+
+`cement_kiln` still makes clinker and `lime_production_ccs` still makes dry
+hydrated lime with capture. Both are conversion technologies whose capacity
+is now measured in **t limestone input/h**. Cement owns the limestone carrier;
+liming requires the cement sector and shares that procurement and a deployment
+benchmark, not equipment or intermediates: there is no quicklime transfer or
+capacity conversion between plants.
+
+With infinite knowledge spillover the native regional liming bound includes
+2% (`market_share_unbounded`) of qualifying **previous** cement capacity
+across all model nodes, plus diffusion from earlier liming builds. The 13%
+annual rate compounds to 63.0474% over four years; older liming knowledge
+depreciates under the existing system setting. Current-period cement builds,
+fuel retrofits, hydrate allocation and marine service do not seed the kiln.
+Cement has no diffusion limit and no new initial stock: the kiln still starts
+at zero, and endogenous cement builds can contribute in subsequent periods.
+The allowance can be used only at eligible coastal nodes from 2034.
+
+The immediate/delayed ERW pair in `data/models.yaml` uses
+`liming_oae.rollout_kilns_per_four_years: 0` as the first-run candidate.
+This zero turns off **only the fixed allowance**. Override it with `2` in a
+copy passed via `--models_path` to add `2 × 300 / 24 × 1.94 = 48.5`
+t limestone/h per four years across the model (24.25 on a two-year grid).
+This is the same physical two-kiln allowance as 33.0332 t dry hydrate/h,
+not an extra 48.5 per country. `null`, unlike zero, does not impose a
+liming rollout constraint. No change to global run defaults is needed.
+
+For cement, [CEMCAP D4.6, Table 3.1](https://doi.org/10.5281/zenodo.2597091)
+gives 1.60 t raw meal/t clinker. Applying the reference raw meal's 78% CaCO₃
+from [CEMCAP D4.2, Table 3.1](https://doi.org/10.5281/zenodo.1150320)
+gives **1.248 t modeled limestone/t clinker**, a carbonate-based proxy
+without a separate grade correction. This does not replace the existing
+process-CO₂ factor. For lime, Mitraki's 1.94 t limestone/t quicklime and
+the 74.1/56.08 hydration ratio give 1.4682213 t limestone/t dry hydrate.
+
+Both kilns pay the existing liming procurement assumption once, through
+`limestone.price_import`: €20/t in 2025 euros, unlimited imports and no
+upstream quarry, preparation or delivery inventory. The single price
+setting remains `liming_oae.limestone_euro_per_t` (in `utility_price_year`
+euros), **including for cement-only scenarios**. Mitraki's €0.02/kg
+informed the liming assumption; [Cormos (2022), *Fuel* 320, 123907,
+Table 4](https://doi.org/10.1016/j.fuel.2022.123907) is a cement-model
+precedent, not an independent price or a second charge.
+
+Only the estimated limestone component leaves the original cement variable
+OPEX. Apply the Nordic limestone/raw-material **cost share** of 4.20/9.20
+([Rootzén and Johnsson, Table 4](https://doi.org/10.1080/14693062.2016.1191007))
+to the €5/t clinker raw-meal line in CEMCAP D4.6 Table 3.5. Convert both
+the original €6.875/t and that deduction from 2014 euros with the normal
+ECB factor before rebasing to limestone input. In 2025 euros per tonne
+clinker: €8.72 − €2.90 + €24.96 ≈ **€30.78** before separately priced
+energy. Other raw materials remain in the residual €5.82/t; the kiln's
+CAPEX, fixed O&M and retrofit relationships are unchanged per tonne of clinker.
 
 ## Historical four-pathway comparison with a common OAE start
 
@@ -143,15 +199,16 @@ operate in its investment period.
 The `liming_oae` settings include `first_available_year`,
 `rollout_kilns_per_four_years`, and `rollout_annual_diffusion_rate`.
 The kiln allowance renews every period without banking and scales with the
-interval. A two-year grid allows 16.5166 t hydrated lime/h. This uses the
+interval. The historical two-year allowance of 16.5166 t hydrated lime/h
+is 24.25 t limestone/h in newly generated inputs. This uses the
 same native regional constraint and all-node normalization as the
 electrochemical rollout, with the default infinite knowledge spillover.
 
 Liming variants route dry hydrate through a one-to-one, zero-cost
 allocation to `hydrated_lime_for_application`. Both the allocation and
-marine application reference this closed carrier. Production retains
-`hydrated_lime` as its reference, so downstream service capacity supplies
-zero kiln build allowance. Marine freight, diesel, removal credit,
+marine application reference this closed carrier. Previously production
+referenced `hydrated_lime`; it now references `limestone`. In both designs
+downstream service capacity supplies zero kiln build allowance. Marine freight, diesel, removal credit,
 national marine limits, production capture and geological storage follow the
 existing pathway definitions.
 
@@ -216,6 +273,12 @@ rock in SE16–SE21. [Cobo and Guillén-Gosálbez](https://doi.org/10.1021/acs.e
 [Supplement](https://pubs.acs.org/doi/suppl/10.1021/acs.est.6c08993/suppl_file/es6c08993_si_001.pdf) ·
 [Workbook](https://zenodo.org/records/19073284)
 
+Immediate ERW defaults to the same total credit `q` at spreading
+(`settings.basalt_erw.immediate_removal_basis: cobo_potential`), so the
+immediate and delayed cases differ only in timing. Set
+`immediate_removal_basis: beerling_field` to restore the former Beerling
+times 0.775 sensitivity credit of 0.0406875 tCO₂/t.
+
 Beerling's field trial used four repeated annual applications of 50 t/ha.
 Cobo inferred and temperature-normalized a weathering rate from the field
 evidence. The model transfers the per-tonne response to its default
@@ -266,7 +329,9 @@ Read the regional uptake rate from `liming_oae_uptake_annual` in
 represent uptake.
 
 Compare power `capacity_addition` for `lime_production_ccs` by investment
-year and sum across `set_location` for Europe. For annual dry hydrate
+year and sum across `set_location` for Europe. Convert saved mass units to
+t/h and divide new limestone-reference additions by 1.4682213 to compare
+with archived hydrate-reference capacity. For annual dry hydrate
 spread, select `lime_ocean_application` and `hydrated_lime_for_application`
 in `flow_conversion_input`. The historical pre-bridge input uses
 `hydrated_lime`. Use `time_steps_year2operation` in the saved

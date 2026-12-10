@@ -56,9 +56,9 @@ with (
     has_application = (
         "lime_ocean_application" in ds.coords["set_conversion_technologies"]
     )
-    assert has_application == c["application"], (
-        "Unexpected application presence/absence"
-    )
+    assert (
+        has_application == c["application"]
+    ), "Unexpected application presence/absence"
     assert np.isclose(params["time_steps_operation_duration"].sum(), 8760)
     applied = (
         flow("input", "lime_ocean_application", "hydrated_lime_for_application") * 1000
@@ -105,7 +105,7 @@ with (
             rtol=1e-5,
         )
     if produced:
-        capacity_tph = (
+        capacity_hydrate_tph = (
             scalar(
                 ds["capacity"].sel(
                     set_technologies="lime_production_ccs",
@@ -114,12 +114,13 @@ with (
                 )
             )
             * 1000
+            / c["limestone"]
         )
-        assert capacity_tph >= produced / 0.95 - 1e-7
+        assert capacity_hydrate_tph >= produced / 0.95 - 1e-7
         for tech, expected in (
             (
                 "lime_production_ccs",
-                capacity_tph * c["production_fixed_opex"]
+                capacity_hydrate_tph * c["production_fixed_opex"]
                 + produced * 8760 * c["production_variable_opex"],
             ),
             ("lime_ocean_application", applied * 8760 * c["application_variable_opex"]),

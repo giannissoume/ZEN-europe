@@ -18,7 +18,7 @@ class MaterialEconomics(Dataset[dict[str, pd.DataFrame]]):
     This class implements the specific behavior for the Material Economics dataset.
     """
 
-    _CARBON_INTENSITY_CEMENT_KILN = 0.54  # tCO2/tproduct
+    PROCESS_CO2_T_PER_T_CLINKER = 0.54
     name = "material_economics"
 
     def __init__(self, source_path: Path | str | None = None):
@@ -78,7 +78,7 @@ class MaterialEconomics(Dataset[dict[str, pd.DataFrame]]):
         """
         attr = element.carbon_intensity_technology
         attr.set_data(
-            default_value=self._CARBON_INTENSITY_CEMENT_KILN,
+            default_value=self.PROCESS_CO2_T_PER_T_CLINKER,
             unit="ton/tproduct",
             source=SourceInformation(
                 description=(

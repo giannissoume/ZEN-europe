@@ -260,13 +260,17 @@ def check(payload):
         else:
             removal = np.zeros(len(years))
             tail = 0
-        direct = 0 if case.delayed else -0.0406875 * expected_mass
+        immediate_credit = 0.25138763078235477
+        direct = 0 if case.delayed else -immediate_credit * expected_mass
         ops_co2 = ds.carbon_emissions_technology.sel(
             set_technologies=APP, set_location=list(NODES)
         )
         close(integrate(ops_co2).sum(axis=0) * tco2_scale, direct)
         app_intensity = params.carbon_intensity_technology.sel(set_technologies=APP)
-        close(app_intensity / (1000 / tco2_scale), 0 if case.delayed else -0.0406875)
+        close(
+            app_intensity / (1000 / tco2_scale),
+            0 if case.delayed else -immediate_credit,
+        )
 
         carrier = ds.carbon_emissions_carrier_total.values * tco2_scale
         per_tonne = (

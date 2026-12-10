@@ -19,9 +19,9 @@ class LimeProductionCCS(ConversionTechnology):
         return LimingOaeParameters(self.source_path)
 
     def _set_reference_carrier(self) -> Attribute:
-        """Use dry hydrated lime as the reference."""
+        """Measure kiln throughput and nameplate by kiln-ready limestone input."""
         return Attribute(
-            name="reference_carrier", default_value=["hydrated_lime"], element=self
+            name="reference_carrier", default_value=["limestone"], element=self
         )
 
     def _set_input_carrier(self) -> Attribute:

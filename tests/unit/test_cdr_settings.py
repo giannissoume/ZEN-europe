@@ -27,6 +27,7 @@ DEFAULTS = {
         "delivery_km": 100,
         "eligible_arable_fraction": 1,
         "application_t_per_ha_year": 20,
+        "immediate_removal_basis": "cobo_potential",
         "use_delayed_removal": False,
     },
     "liming_oae": {
@@ -304,6 +305,7 @@ def test_variant_overrides_base_config_and_preserves_other_fields(tmp_path):
     assert model.settings.basalt_erw.model_dump() == {
         "delivery_km": 250,
         "application_t_per_ha_year": 12,
+        "immediate_removal_basis": "cobo_potential",
         "use_delayed_removal": False,
         "eligible_arable_fraction": 0.5,
     }
@@ -360,6 +362,7 @@ custom_cdr:
         "delivery_km": 200,
         "eligible_arable_fraction": 0.5,
         "application_t_per_ha_year": 10,
+        "immediate_removal_basis": "cobo_potential",
         "use_delayed_removal": False,
     }
     parent_model = Model.from_config(config, settings=parent)

@@ -27,11 +27,15 @@ The small CLI cases use two or three countries, the production pathway
 inputs, priced service imports and a synthetic storage outlet. The cases
 check the 2030 parent, the 2034 comparison, four- and two-year diffusion,
 a delayed first build, the shared allowance and the inland limit.
-Two counterfactual cases assign the production reference carrier to either
-the allocation or the application step to expose the capacity leak. The
-production configuration keeps 200 t/h of idle downstream capacity in
-its own diffusion group. Saved outputs check the actual idle flow and
+Kiln additions are measured in t limestone/h and application in t hydrate/h.
+Two counterfactual cases add a mock 1:1 limestone input to either downstream
+step and make it the reference to expose the capacity leak. In the actual
+configuration, 200 t/h of idle downstream capacity contributes nothing to the
+kiln's allowance. Saved outputs check the actual idle flow and
 subsequent kiln addition, as well as costs and the emissions balance.
+
+The semester-project [shared-limestone check](../../../../reviews/shared_limestone/README.md)
+separately exercises cement's contribution and the zero/two-kiln sensitivity at 13%.
 
 ## Delayed ocean uptake
 

@@ -55,7 +55,10 @@ with xr.open_dataset(result / "variables.nc") as data:
     np.testing.assert_allclose(freight, (erw_tph + bcr_tph) * 100 / 1e6, rtol=1e-6)
     gross_removal = -float(data["carbon_emissions_technology_total"].squeeze()) * 1e6
     np.testing.assert_allclose(
-        gross_removal, 8760 * (bcr_tph * 2.2 + erw_tph * 0.0406875), rtol=1e-6
+        gross_removal,
+        8760 * (bcr_tph * 2.2 + erw_tph * 0.25138763078235477),
+        rtol=1e-6,
+
     )
     cap = float(
         data["capacity"]

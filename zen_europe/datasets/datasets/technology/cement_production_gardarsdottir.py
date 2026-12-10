@@ -9,11 +9,17 @@ from zen_creator.datasets.datasets.metadata import MetaData
 from zen_creator.utils.attribute import Attribute
 
 from zen_europe.datasets.datasets.financial.ECB import ECBInflation
+from zen_europe.datasets.datasets.technology.cement_limestone_reference import (
+    EMBEDDED_LIMESTONE_EUR2014_PER_T_CLINKER,
+    LIMESTONE_BASIS_SOURCES,
+    LIMESTONE_T_PER_T_CLINKER,
+    NORDIC_RAW_MATERIAL_COST,
+)
 
 
 class CementProductionGardarsdottir(Dataset[pd.Series]):
     """
-    Dataset class for the cement production technology from Gardarsdottir et al. (2021).
+    Dataset class for the cement production technology from Gardarsdottir et al. (2019).
 
     """
 
@@ -29,7 +35,7 @@ class CementProductionGardarsdottir(Dataset[pd.Series]):
             name=self.name,
             title=(
                 "Comparison of Technologies for CO2 Capture from Cement "
-                "Productionâ€”Part 2: Cost Analysis"
+                "Production—Part 2: Cost Analysis"
             ),
             author=[
                 "Stefania Osk Gardarsdottir",
@@ -37,7 +43,7 @@ class CementProductionGardarsdottir(Dataset[pd.Series]):
                 "Matteo Romano",
                 "Simon Roussanaly",
                 "Mari Voldsund",
-                "JosÃ©-Francisco PÃ©rez-Calvo",
+                "José-Francisco Pérez-Calvo",
                 "David Berstad",
                 "Chao Fu",
                 "Rahul Anantharaman",
@@ -72,7 +78,7 @@ class CementProductionGardarsdottir(Dataset[pd.Series]):
             The total CAPEX in Euro and the hourly production in t/h.
         """
         capex_total = 204 * 1e6  # Euro, Table 6
-        hourly_production = 120.65  # t/h, Table 1
+        hourly_production = 120.65  # t clinker/h, Table 1
         return capex_total, hourly_production
 
     def get_capex_specific(self, element: ConversionTechnology) -> Attribute:
@@ -84,7 +90,8 @@ class CementProductionGardarsdottir(Dataset[pd.Series]):
         """
         attr = element.capex_specific_conversion
         capex_total, hourly_production = self._get_capex_production_value()
-        specific_capex = capex_total / hourly_production
+        limestone_throughput = hourly_production * LIMESTONE_T_PER_T_CLINKER
+        specific_capex = capex_total / limestone_throughput
 
         inflation = ECBInflation(source_path=self.source_path).get_inflation_rate(
             base_year=self.MONEY_YEAR, target_year=element.settings.time.price_year
@@ -95,9 +102,10 @@ class CementProductionGardarsdottir(Dataset[pd.Series]):
             source=SourceInformation(
                 description=(
                     "The specific CAPEX for cement kilns is derived from "
-                    "Gardarsdottir et al. (2019) for the reference plant."
+                    "Gardarsdottir et al. (2019) for the reference plant, per "
+                    "t limestone/h of kiln capacity."
                 ),
-                metadata=self.metadata,
+                metadata={self.name: self.metadata, **LIMESTONE_BASIS_SOURCES},
             ),
             unit="Euro/(tproduct/h)",
         )
@@ -115,7 +123,8 @@ class CementProductionGardarsdottir(Dataset[pd.Series]):
         share_of_capex = 0.025 + 0.02  # for maintenance and insurance, p. 8
         labor_cost = 100 * 60000  # Euro/year, p. 8, 100 employees with 60k Euro/year
         opex_total = share_of_capex * capex_total + labor_cost  # Euro/year
-        opex_specific_fixed = opex_total / hourly_production
+        limestone_throughput = hourly_production * LIMESTONE_T_PER_T_CLINKER
+        opex_specific_fixed = opex_total / limestone_throughput
 
         inflation = ECBInflation(source_path=self.source_path).get_inflation_rate(
             base_year=self.MONEY_YEAR, target_year=element.settings.time.price_year
@@ -126,9 +135,10 @@ class CementProductionGardarsdottir(Dataset[pd.Series]):
             source=SourceInformation(
                 description=(
                     "The specific fixed OPEX for cement kilns is derived from "
-                    "Gardarsdottir et al. (2019) for the reference plant."
+                    "Gardarsdottir et al. (2019) for the reference plant, per "
+                    "t limestone/h of kiln capacity."
                 ),
-                metadata=self.metadata,
+                metadata={self.name: self.metadata, **LIMESTONE_BASIS_SOURCES},
             ),
             unit="Euro/(tproduct/h)",
         )
@@ -142,19 +152,29 @@ class CementProductionGardarsdottir(Dataset[pd.Series]):
             Attribute: An Attribute object containing the specific variable OPEX data.
         """
         attr = element.opex_specific_variable
-        opex_specific_variable = 6.875  # Euro/tproduct, screengrab from Fig. 4
+        original_vom = 6.875  # EUR2014/t clinker, screengrab from Fig. 4
         inflation = ECBInflation(source_path=self.source_path).get_inflation_rate(
             base_year=self.MONEY_YEAR, target_year=element.settings.time.price_year
         )
-        opex_specific_variable *= inflation
+        original_per_clinker = original_vom * inflation
+        embedded_per_clinker = EMBEDDED_LIMESTONE_EUR2014_PER_T_CLINKER * inflation
+        residual_per_clinker = original_per_clinker - embedded_per_clinker
         attr.set_data(
-            default_value=opex_specific_variable,
+            default_value=residual_per_clinker / LIMESTONE_T_PER_T_CLINKER,
             source=SourceInformation(
                 description=(
-                    "The specific variable OPEX for cement kilns is derived from "
-                    "Gardarsdottir et al. (2019) for the reference plant."
+                    "From the original 6.875 EUR2014/t clinker variable OPEX, "
+                    "remove only the embedded limestone: the 5 EUR2014/t clinker "
+                    "raw meal line (CEMCAP D4.6 Table 3.5) times the Nordic cost "
+                    "share of 4.20/9.20 (Rootzén and Johnsson Table 4). Both costs "
+                    "are converted to the model price year before the residual is "
+                    "expressed per tonne limestone. Import is paid separately."
                 ),
-                metadata=self.metadata,
+                metadata={
+                    self.name: self.metadata,
+                    **LIMESTONE_BASIS_SOURCES,
+                    NORDIC_RAW_MATERIAL_COST.name: NORDIC_RAW_MATERIAL_COST,
+                },
             ),
             unit="Euro/tproduct",
         )

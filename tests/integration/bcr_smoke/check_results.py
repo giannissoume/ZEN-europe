@@ -178,7 +178,7 @@ for c in json.loads((ROOT / "cases.json").read_text()):
         * basalt
         * ((0.1947445179009531 / 69.9062230049315) * 0.1 + 0.006 * 0.267 + 100 * 0.0001)
     )
-    gross = app * hours * 0.3168 + basalt * hours * 0.0406875
+    gross = app * hours * 0.3168 + basalt * hours * 0.25138763078235477
     close(scalar(d.carbon_emissions_carrier_total) * 1e6, operational)
     close(scalar(d.carbon_emissions_technology_total) * 1e6, -gross)
     total = scalar(d.carbon_emissions_annual) * 1e6

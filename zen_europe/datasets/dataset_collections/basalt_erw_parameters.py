@@ -100,12 +100,16 @@ class BasaltErwParameters(DatasetCollection):
         """Grinding electricity, GWh per tonne of ground basalt."""
         return self._electricity.get_electricity_mwh_per_t_basalt() / 1000.0
 
-    def removal_tco2_per_t_basalt(self) -> float:
-        """Efficiency-adjusted removal, excluding operational emissions."""
-        return (
-            self._beerling.get_removal_tco2_per_t_basalt()
-            * self._efficiency.get_cdr_efficiency()
-        )
+    def removal_tco2_per_t_basalt(self, *, basis: str) -> float:
+        """Immediate gross removal credit per tonne of applied basalt."""
+        if basis == "cobo_potential":
+            return CoboFieldWeathering.REMOVAL_POTENTIAL
+        if basis == "beerling_field":
+            return (
+                self._beerling.get_removal_tco2_per_t_basalt()
+                * self._efficiency.get_cdr_efficiency()
+            )
+        raise ValueError(f"Unknown immediate ERW removal basis: {basis!r}")
 
     def diesel_gwh_per_tproduct(self) -> float:
         """Application diesel, GWh per tonne of ground basalt."""
@@ -182,6 +186,7 @@ class BasaltErwParameters(DatasetCollection):
     ) -> Attribute:
         """Use either immediate field credit or the delayed solver balance."""
         cfg = element.settings.basalt_erw
+        cobo = CoboFieldWeathering(self.source_path)
         if cfg.use_delayed_removal:
             return element.carbon_intensity_technology.set_data(
                 default_value=0,
@@ -194,21 +199,31 @@ class BasaltErwParameters(DatasetCollection):
                         "cap. Credit starts in the year after spreading. The curve "
                         "extrapolates beyond the field trial."
                     ),
-                    metadata=CoboFieldWeathering(self.source_path).metadata,
+                    metadata=cobo.metadata,
                 ),
             )
+        credit = self.removal_tco2_per_t_basalt(basis=cfg.immediate_removal_basis)
+        if cfg.immediate_removal_basis == "cobo_potential":
+            description = (
+                "Credit Cobo field Base eventual potential "
+                f"{credit:g} tCO2/t basalt at spreading so the immediate case "
+                "matches the delayed plugin's total removal. Electricity, diesel "
+                "and freight emissions are accounted for separately."
+            )
+            metadata = {cobo.name: cobo.metadata}
+        else:
+            description = (
+                "Sensitivity: multiply Beerling et al.'s field uptake "
+                "(10.5 tCO2 per 200 t basalt) by Cobo et al.'s 0.775 efficiency "
+                f"factor. Credit {credit:g} tCO2/t basalt at spreading. "
+                "Electricity, diesel and freight emissions are accounted for "
+                "separately."
+            )
+            metadata = self.metadata
         return element.carbon_intensity_technology.set_data(
-            default_value=-self.removal_tco2_per_t_basalt(),
+            default_value=-credit,
             unit="ton/tproduct",
-            source=SourceInformation(
-                description=(
-                    "Multiply Beerling et al.'s field uptake (10.5 tCO2 per "
-                    "200 t basalt) by Cobo et al.'s 0.775 efficiency factor. "
-                    "Credit 0.0406875 tCO2/t basalt at spreading. Electricity, "
-                    "diesel and freight emissions are accounted for separately."
-                ),
-                metadata=self.metadata,
-            ),
+            source=SourceInformation(description=description, metadata=metadata),
         )
 
     def get_grinding_capex(self, element: ConversionTechnology) -> Attribute:

@@ -120,7 +120,7 @@ with (
         + total_applied * 100 * 0.0001
     )
     close(scalar(ds["carbon_emissions_carrier_total"]) * 1e6, import_emissions)
-    technology_emissions = -hours * (applied * 0.0406875 + bcr_tph * 2.2)
+    technology_emissions = -hours * (applied * 0.25138763078235477 + bcr_tph * 2.2)
     close(scalar(ds["carbon_emissions_technology_total"]) * 1e6, technology_emissions)
     annual = scalar(ds["carbon_emissions_annual"]) * 1e6
     close(annual, import_emissions + technology_emissions)
@@ -137,7 +137,7 @@ with (
         "case": result.name,
         "solver_status": 2,
         "annual_basalt_t": applied * hours,
-        "gross_erw_removal_tco2": applied * hours * 0.0406875,
+        "gross_erw_removal_tco2": applied * hours * 0.25138763078235477,
         "annual_net_emissions_tco2": annual,
         "balance_error_tco2": annual - import_emissions - technology_emissions,
     }

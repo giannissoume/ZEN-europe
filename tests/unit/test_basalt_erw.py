@@ -18,6 +18,9 @@ from zen_europe.datasets.datasets.technology.beerling_basalt_removal import (
 from zen_europe.datasets.datasets.technology.cobo_basalt_electricity import (
     CoboBasaltElectricity,
 )
+from zen_europe.datasets.datasets.technology.cobo_field_weathering import (
+    CoboFieldWeathering,
+)
 from zen_europe.datasets.datasets.technology.cobo_weathering_efficiency import (
     CoboWeatheringEfficiency,
 )
@@ -105,10 +108,16 @@ def test_grinding_and_application_coefficients(model: Model) -> None:
     assert apply_cf["diesel"] == pytest.approx(6e-6)
 
     intensity = application._set_carbon_intensity_technology()
-    assert intensity.default_value == pytest.approx(-0.0525 * 0.775)
-    assert intensity.default_value == pytest.approx(-0.0406875)
+    assert intensity.default_value == pytest.approx(
+        -CoboFieldWeathering.REMOVAL_POTENTIAL
+    )
     assert intensity.unit == "ton/tproduct"
-    assert -1000 * intensity.default_value == pytest.approx(40.6875)
+    assert parameters.removal_tco2_per_t_basalt(
+        basis="beerling_field"
+    ) == pytest.approx(0.0525 * 0.775)
+    assert parameters.removal_tco2_per_t_basalt(
+        basis="cobo_potential"
+    ) == pytest.approx(CoboFieldWeathering.REMOVAL_POTENTIAL)
 
     assert grinding._set_capex_specific_conversion().default_value == pytest.approx(
         26_001_000 / capacity * money
@@ -121,6 +130,13 @@ def test_grinding_and_application_coefficients(model: Model) -> None:
     assert application._set_opex_specific_variable().default_value == pytest.approx(
         6 * money
     )
+
+
+def test_beerling_field_immediate_credit_sensitivity(model: Model) -> None:
+    model.settings.basalt_erw.immediate_removal_basis = "beerling_field"
+    intensity = BasaltApplication(model=model)._set_carbon_intensity_technology()
+    assert intensity.default_value == pytest.approx(-0.0406875)
+    assert intensity.unit == "ton/tproduct"
 
 
 def test_basalt_carrier_purchase_and_ground_basalt_no_import(model: Model) -> None:
@@ -187,17 +203,6 @@ def test_application_land_ceiling(model: Model) -> None:
 
 def test_application_cites_sources(model: Model) -> None:
     application = BasaltApplication(model=model)
-    expected = {
-        "beerling_basalt_removal",
-        "cobo_basalt_electricity",
-        "cobo_weathering_efficiency",
-        "netl_basalt_erw_costs",
-        "dalgaard_application_diesel",
-        "worldbank_arable_land",
-        "dupla_basalt_accumulation",
-        "ecb_dollar_to_euro",
-        "ecb_inflation",
-    }
     source = application._set_carbon_intensity_technology().sources[-1]
     assert isinstance(source, SourceInformation)
     names = {
@@ -205,7 +210,19 @@ def test_application_cites_sources(model: Model) -> None:
         for metadata in source.metadata.values()
         if isinstance(metadata, MetaData)
     }
-    assert names == expected
+    assert names == {"cobo_field_weathering"}
+
+    model.settings.basalt_erw.immediate_removal_basis = "beerling_field"
+    beerling_source = application._set_carbon_intensity_technology().sources[-1]
+    beerling_names = {
+        metadata.name
+        for metadata in beerling_source.metadata.values()
+        if isinstance(metadata, MetaData)
+    }
+    assert {
+        "beerling_basalt_removal",
+        "cobo_weathering_efficiency",
+    } <= beerling_names
 
 
 @pytest.mark.parametrize("area", [-1.0, float("inf"), float("-inf")])

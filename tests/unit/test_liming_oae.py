@@ -28,28 +28,41 @@ from zen_europe.elements.conversion_technologies.lime_to_application import (
 from zen_europe.settings.liming_oae import LimingOaeSettings
 
 
-def test_production_normalization_and_capture_boundary(model):
+@pytest.mark.parametrize("limestone_per_quicklime", [1.94, 2.2])
+def test_production_normalization_and_capture_boundary(model, limestone_per_quicklime):
+    """Keep the per-hydrate inventory even if the dataset feed ratio changes."""
     p = LimingOaeParameters(model.source_path)
-    cf = p.get_production_coefficients()
-    r = 74.1 / 56.08
-    assert cf["limestone"] == pytest.approx(1.94 / r)
-    assert cf["natural_gas"] * 1000 == pytest.approx(3.76 / 3.6 / r)
-    assert cf["electricity"] * 1e6 == pytest.approx(393 / r + 5.8)
-    assert p.get_water_m3_per_t() == pytest.approx(2 * 0.321 / r)
+    p.data["production"].data.loc["limestone_t_per_t_cao"] = limestone_per_quicklime
     plant = LimeProductionCCS(model)
-    gross = plant._set_carbon_intensity_technology().default_value
+    factors = {
+        carrier: data["default_value"]
+        for entry in plant.conversion_factor.default_value
+        for carrier, data in entry.items()
+    }
+    assert plant.reference_carrier.default_value == ["limestone"]
+    assert plant.input_carrier.default_value == [
+        "limestone",
+        "natural_gas",
+        "electricity",
+    ]
+    assert plant.output_carrier.default_value == ["hydrated_lime", "carbon"]
+    assert factors.keys() == {"hydrated_lime", "natural_gas", "electricity", "carbon"}
+
+    r = 74.1 / 56.08
+    feed = limestone_per_quicklime / r
+    assert factors["hydrated_lime"] * feed == pytest.approx(1)
+    gas_mwh = factors["natural_gas"] * 1000 * feed
+    assert gas_mwh == pytest.approx(3.76 / 3.6 / r)
+    assert factors["electricity"] * 1e6 * feed == pytest.approx(393 / r + 5.8)
+    assert p.get_water_m3_per_t() == pytest.approx(2 * 0.321 / r)
+    gross = plant.carbon_intensity_technology.default_value * feed
     assert gross == pytest.approx(0.786 / r)
-    # Reuse the baseline dataset, not a separate OAE fuel-carbon coefficient.
     gas_factor = float(p.data["gas_carbon"].data.loc["natural_gas"])
     assert gas_factor == pytest.approx(0.20196)
-    assert cf["carbon"] == pytest.approx(
-        0.9 * (gross + gas_factor * cf["natural_gas"] * 1000)
-    )
-    assert cf["carbon"] == pytest.approx(0.6790466098785426)
-    assert gross + gas_factor * cf["natural_gas"] * 1000 - cf[
-        "carbon"
-    ] == pytest.approx(0.07544962331983807)
-    assert "gas_carbon" in p.data
+    captured = factors["carbon"] * feed
+    assert captured == pytest.approx(0.9 * (gross + gas_factor * gas_mwh))
+    assert captured == pytest.approx(0.6790466098785426)
+    assert gross + gas_factor * gas_mwh - captured == pytest.approx(0.07544962331983807)
 
 
 def test_financial_and_service_normalizations(model):
@@ -64,9 +77,21 @@ def test_financial_and_service_normalizations(model):
         / (74.1 / 56.08)
     )
     independent_hydrator = 3300000 / 15 * p.data["exchange"].get_dollar2euro(2025)
-    assert p.get_capex_euro_per_tph(2025) == pytest.approx(
-        independent_plant + independent_hydrator
+    hydrate_capex = independent_plant + independent_hydrator
+    feed = 1.94 / (74.1 / 56.08)
+    plant = LimeProductionCCS(model)
+    assert plant.capex_specific_conversion.default_value * feed == pytest.approx(
+        hydrate_capex
     )
+    assert plant.opex_specific_fixed.default_value * feed == pytest.approx(
+        0.025 * hydrate_capex
+    )
+    # Exactly one purchase on the carrier balance; kiln variable OPEX is water only.
+    rock = Limestone(model).price_import.default_value
+    water_per_t_hydrate = plant.opex_specific_variable.default_value * feed
+    assert water_per_t_hydrate == pytest.approx(2.9152518218623484)
+    assert rock * feed == pytest.approx(29.364426450742243)
+    assert rock * feed + water_per_t_hydrate == pytest.approx(32.27967827260459)
     cfg = model.settings.liming_oae
     assert p.get_application_diesel_gwh_per_t(cfg) == pytest.approx(
         0.0005606596906666666
@@ -81,9 +106,7 @@ def test_financial_and_service_normalizations(model):
     model.settings.time.price_year = 2024
     factor = p.data["inflation"].get_inflation_rate(2025, 2024)
     plant_capex = p.get_production_capex(LimeProductionCCS(model))
-    assert plant_capex.default_value == pytest.approx(
-        (independent_plant + independent_hydrator) * factor
-    )
+    assert plant_capex.default_value * feed == pytest.approx(hydrate_capex * factor)
 
 
 def test_geography_and_national_allowance(model):
@@ -166,7 +189,7 @@ def test_oae_source_notes_follow_configured_assumptions(model):
     )
     water = plant.opex_specific_variable
     assert "8 EUR2024/m3" in water.sources[-1].description
-    assert water.default_value == pytest.approx(
+    assert water.default_value * p.get_limestone_t_per_t_hydrate() == pytest.approx(
         p.get_water_m3_per_t() * 8 * p._euro_factor(2024, 2025)
     )
     assert "25 EUR2024/t" in limestone.price_import.sources[-1].description
@@ -198,7 +221,7 @@ def test_rollout_inputs_are_regional_and_keep_geography(model, interval):
     assert kiln.max_diffusion_rate.default_value == 0.13
     assert kiln.capacity_addition_unbounded.unit == "tproduct/h"
     assert 3 * kiln.capacity_addition_unbounded.default_value == pytest.approx(
-        (interval / 4) * 2 * 300 / 24 * (74.1 / 56.08)
+        (interval / 4) * 48.5
     )
     assert kiln.max_load.default_value == 0.95
     for tech in (kiln, app):
@@ -215,7 +238,9 @@ def test_allocation_reference_and_boundaries(model):
     bridge = LimeToApplication(model)
     marine = LimeOceanApplication(model)
     carrier = HydratedLimeForApplication(model)
-    assert kiln.reference_carrier.default_value == bridge.input_carrier.default_value
+    assert kiln.reference_carrier.default_value == ["limestone"]
+    assert bridge.input_carrier.default_value == ["hydrated_lime"]
+    assert "hydrated_lime" in kiln.output_carrier.default_value
     assert bridge.reference_carrier.default_value == [carrier.name]
     assert bridge.output_carrier.default_value == marine.reference_carrier.default_value
     assert bridge.conversion_factor.default_value == [
@@ -234,14 +259,23 @@ def test_allocation_reference_and_boundaries(model):
         assert attr.default_value == 0
 
 
-def test_rollout_switch_and_spillover(model):
-    model.settings.liming_oae.rollout_kilns_per_four_years = 2
+@pytest.mark.parametrize("kilns", [0, 2])
+def test_rollout_switch_and_spillover(model, kilns):
+    model.settings.liming_oae.rollout_kilns_per_four_years = kilns
     model.settings.investment.use_inf_spillover_rate = False
     with pytest.raises(ValueError, match="use_inf_spillover_rate"):
         _ = LimeProductionCCS(model).max_diffusion_rate.default_value
     model.settings.investment.use_diffusion_rates = False
     kiln = LimeProductionCCS(model)
     assert kiln.max_diffusion_rate.default_value == float("inf")
+    assert kiln.capacity_addition_unbounded.default_value == 0
+
+
+@pytest.mark.parametrize("kilns,rate", [(0, 0.13), (None, float("inf"))])
+def test_zero_kilns_retains_native_diffusion_unlike_none(model, kilns, rate):
+    model.settings.liming_oae.rollout_kilns_per_four_years = kilns
+    kiln = LimeProductionCCS(model)
+    assert kiln.max_diffusion_rate.default_value == rate
     assert kiln.capacity_addition_unbounded.default_value == 0
 
 

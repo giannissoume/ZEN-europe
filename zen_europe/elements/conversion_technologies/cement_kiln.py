@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from zen_europe.datasets.dataset_collections.clinker_data import ClinkerData
-from zen_europe.datasets.datasets.carrier.material_economics import MaterialEconomics
 from zen_europe.datasets.datasets.technology.cement_production_gardarsdottir import (
     CementProductionGardarsdottir,
 )
@@ -27,20 +26,19 @@ class CementKiln(ConversionTechnology):
 
     def _set_reference_carrier(self) -> Attribute:
         """
-        Sets the reference carrier of cement kilns to clinker.
+        Set the capacity and operation basis to kiln-ready limestone input.
         """
         return Attribute(
-            name="reference_carrier", default_value=["clinker"], element=self
+            name="reference_carrier", default_value=["limestone"], element=self
         )
 
     def _set_input_carrier(self) -> Attribute:
         """
-        Sets the input carrier of cement kilns to fuel for cement and
-        electricity.
+        Set limestone feedstock, kiln fuel and electricity inputs.
         """
         return Attribute(
             name="input_carrier",
-            default_value=["fuel_for_cement", "electricity"],
+            default_value=["limestone", "fuel_for_cement", "electricity"],
             element=self,
         )
 
@@ -81,13 +79,11 @@ class CementKiln(ConversionTechnology):
 
     def _set_carbon_intensity_technology(self) -> Attribute:
         """
-        Sets the carbon intensity of cement kilns.
-
-        Returns:
-            Attribute: An Attribute object containing the carbon intensity data.
+        Return process emissions on the limestone reference basis.
         """
-        material_economics_dataset = MaterialEconomics(source_path=self.source_path)
-        return material_economics_dataset.get_clinker_carbon_intensity(self)
+        return ClinkerData(
+            source_path=self.source_path
+        ).get_carbon_intensity_cement_kiln(self)
 
     def _set_capex_specific_conversion(self) -> Attribute:
         """

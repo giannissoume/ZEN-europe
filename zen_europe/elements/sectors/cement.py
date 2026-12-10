@@ -2,6 +2,7 @@ from zen_creator import Sector
 
 from zen_europe.elements.carriers.clinker import Clinker
 from zen_europe.elements.carriers.fuel_for_cement import FuelForCement
+from zen_europe.elements.carriers.limestone import Limestone
 from zen_europe.elements.conversion_technologies.cement_kiln import CementKiln
 from zen_europe.elements.retrofitting_technologies.biomass_to_cement_fuel import (
     BiomassToCementFuel,
@@ -37,4 +38,5 @@ class CementSector(Sector):
             CementPostComb,
             Clinker,
             FuelForCement,
+            Limestone,
         ]

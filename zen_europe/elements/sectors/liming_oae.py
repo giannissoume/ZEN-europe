@@ -6,7 +6,6 @@ from zen_europe.elements.carriers.hydrated_lime import HydratedLime
 from zen_europe.elements.carriers.hydrated_lime_for_application import (
     HydratedLimeForApplication,
 )
-from zen_europe.elements.carriers.limestone import Limestone
 from zen_europe.elements.conversion_technologies.lime_ocean_application import (
     LimeOceanApplication,
 )
@@ -19,10 +18,11 @@ from zen_europe.elements.conversion_technologies.lime_to_application import (
 
 
 class LimingOaeSector(Sector):
-    """Limestone procurement, production with capture, and marine application."""
+    """Use cement-owned limestone for production with capture and application."""
 
     name = "liming_oae"
     required_sectors = [
+        "cement",
         "electricity",
         "gas",
         "carbon",
@@ -33,7 +33,6 @@ class LimingOaeSector(Sector):
     def __init__(self) -> None:
         super().__init__()
         self.elements = [
-            Limestone,
             HydratedLime,
             LimeProductionCCS,
             HydratedLimeForApplication,

@@ -126,8 +126,7 @@ def check(name, result):
     import pandas as pd
     import pint
     import xarray as xr
-
-    from scripts.extract_electrochemical_oae_rollout import (
+    from extract_electrochemical_oae_rollout import (
         PLANT_CAPACITY,
         diffusion,
         extract,
@@ -207,8 +206,7 @@ def check_equivalence(control, alternative):
     import pandas as pd
     import xarray as xr
     from check_results import check as check_balances
-
-    from scripts.extract_electrochemical_oae_rollout import extract
+    from extract_electrochemical_oae_rollout import extract
 
     case = Case("equivalent", (2034,), (2034,), (2034,))
     exchange_file = control.parent.parent.parent / "exchange.txt"

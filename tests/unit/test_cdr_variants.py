@@ -27,10 +27,16 @@ VARIANTS = {
     "bcr_erw_oae_electrochemical_rollout_2034": (True, True, True, True),
     "bcr_erw_oae_electrochemical_rollout_2034_erw_delayed": (True, True, True, True),
     "bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference": (
-        True, True, True, True
+        True,
+        True,
+        True,
+        True,
     ),
     "bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference_erw_delayed": (
-        True, True, True, True
+        True,
+        True,
+        True,
+        True,
     ),
     "bcr_erw_oae_liming_delayed": (True, True, True, False),
 }
@@ -42,6 +48,35 @@ def test_declared_cdr_variants_and_defaults():
     assert "basalt_erw" not in StructureSettings().set_sectors
     assert "liming_oae" not in StructureSettings().set_sectors
     assert "electrochemical_oae" not in StructureSettings().set_sectors
+
+
+@pytest.mark.parametrize("liming", [False, True])
+def test_cement_owns_shared_limestone(liming):
+    """Cement owns limestone; liming may consume it when cement is present."""
+    config = DATA_PATH / "zen_europe_config.yaml"
+    sectors = ["cement"]
+    if liming:
+        sectors = [*StructureSettings().set_sectors, "liming_oae"]
+    settings = Settings.load_from_yaml(
+        config, patch={"structure": {"set_sectors": sectors}}
+    )
+    model = Model.from_config(config, settings=settings)
+    assert "cement_kiln" in model.conversion_technologies
+    assert ("lime_production_ccs" in model.conversion_technologies) == liming
+    assert list(model.carriers).count("limestone") == 1
+    assert model.carriers["limestone"].price_import.default_value == 20
+
+
+def test_liming_without_cement_fails_validation():
+    """Liming requires cement; missing cement must not invent a supply sector."""
+    config = DATA_PATH / "zen_europe_config.yaml"
+    sectors = [s for s in StructureSettings().set_sectors if s != "cement"]
+    sectors.append("liming_oae")
+    settings = Settings.load_from_yaml(
+        config, patch={"structure": {"set_sectors": sectors}}
+    )
+    with pytest.raises(ValueError, match="requires sector\\(s\\) \\['cement'\\]"):
+        Model.from_config(config, settings=settings)
 
 
 @pytest.mark.parametrize("name,enabled", VARIANTS.items())
@@ -74,7 +109,7 @@ def test_cdr_application_combination(name, enabled):
     for carrier, active in (
         ("basalt", erw),
         ("ground_basalt", erw),
-        ("limestone", oae),
+        ("limestone", True),  # every declared variant includes cement
         ("hydrated_lime", oae),
         ("hydrated_lime_for_application", oae),
         ("olivine", electrochemical),
@@ -147,12 +182,14 @@ def test_selected_combined_variant_delays_only_erw(tmp_path):
         assert sea.max_diffusion_rate.default_value == pytest.approx(0.13)
         kiln = model.elements["lime_production_ccs"]
         application = model.elements["lime_ocean_application"]
+        assert kiln.reference_carrier.default_value == ["limestone"]
+        assert kiln.capacity_addition_unbounded.default_value == 0
         assert kiln.max_diffusion_rate.default_value == pytest.approx(0.13)
         assert application.carbon_intensity_technology.default_value == pytest.approx(
             -0.8908906882591094
         )
     control = immediate.elements["basalt_application"].carbon_intensity_technology
-    assert control.default_value == pytest.approx(-0.0406875)
+    assert control.default_value == pytest.approx(-0.25138763078235477)
     basalt = delayed.elements["basalt_application"].carbon_intensity_technology
     assert basalt.default_value == 0
     assert basalt.unit == DELAYED_INTENSITY_UNIT
@@ -241,8 +278,7 @@ def test_sequential_variants_use_their_own_cdr_settings(monkeypatch):
 
     fuel_mwh_per_h = 1.408 * 11.63
     assert inputs(second, marine)["diesel"] == pytest.approx(
-        (fuel_mwh_per_h / 30 + fuel_mwh_per_h * 24 * 2 / 20000 + 4 / 1000 / 0.5)
-        / 1000
+        (fuel_mwh_per_h / 30 + fuel_mwh_per_h * 24 * 2 / 20000 + 4 / 1000 / 0.5) / 1000
     )
     inflation = ECBInflation(base[plant].source_path).get_inflation_rate(2025, 2024)
     charter = (1 / (24 * 30) + 5 / 20000) / (1 / (24 * 30) + 2 / 40000)
@@ -310,7 +346,9 @@ def test_delayed_erw_changes_only_removal_and_writes_paired_config(
         before.opex_specific_variable.default_value
         == after.opex_specific_variable.default_value
     )
-    assert before.carbon_intensity_technology.default_value == pytest.approx(-0.0406875)
+    assert before.carbon_intensity_technology.default_value == pytest.approx(
+        -0.25138763078235477
+    )
     assert after.carbon_intensity_technology.default_value == 0
     assert after.carbon_intensity_technology.unit == DELAYED_INTENSITY_UNIT
     normal_config = yaml.safe_load((tmp_path / "config.yaml").read_text())

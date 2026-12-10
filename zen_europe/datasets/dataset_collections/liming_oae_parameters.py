@@ -83,6 +83,13 @@ class LimingOaeParameters(DatasetCollection):
             source=SourceInformation(description=description, metadata=self.metadata),
         )
 
+    def get_limestone_t_per_t_hydrate(self) -> float:
+        """Limestone throughput for one tonne of dry hydrated lime output."""
+        return (
+            self._value("production", "limestone_t_per_t_cao")
+            / self.HYDRATION_MASS_RATIO
+        )
+
     def get_production_coefficients(self) -> dict[str, float]:
         """Inputs and credited captured output per tonne dry hydrate."""
         r = self.HYDRATION_MASS_RATIO
@@ -97,7 +104,7 @@ class LimingOaeParameters(DatasetCollection):
         gas_mwh = self._value("production", "gas_gj_per_t_cao") / 3.6 / r
         gas_carbon = float(self.data["gas_carbon"].data.loc["natural_gas"])
         return {
-            "limestone": self._value("production", "limestone_t_per_t_cao") / r,
+            "limestone": self.get_limestone_t_per_t_hydrate(),
             "natural_gas": gas_mwh / 1000,
             "electricity": (
                 (power + self._value("hydration", "electricity_kwh_per_t_hydrate"))
@@ -110,7 +117,7 @@ class LimingOaeParameters(DatasetCollection):
         }
 
     def get_water_m3_per_t(self) -> float:
-        """Total hydration-water input, with density approximated as 1 t/m3."""
+        """Water per tonne of dry hydrate, with density approximated as 1 t/m3."""
         return (
             self._value("water", "water_multiplier")
             * self._value("water", "stoichiometric_water_t_per_t_cao")
@@ -118,7 +125,7 @@ class LimingOaeParameters(DatasetCollection):
         )
 
     def get_capex_euro_per_tph(self, price_year: int) -> float:
-        """Installed nameplate CAPEX, excluding model financing."""
+        """Installed CAPEX per t dry hydrate/h nameplate, excluding financing."""
         plant = 0.0
         for component in ("kiln", "cpu", "asu"):
             rate = self._value("production", f"{component}_interest")
@@ -162,8 +169,10 @@ class LimingOaeParameters(DatasetCollection):
 
     def get_production_conversion_factor(self, element) -> Attribute:
         coefficients = self.get_production_coefficients()
+        limestone = coefficients.pop("limestone")  # Implicit unit reference flow.
+        coefficients["hydrated_lime"] = 1.0
         units = {
-            "limestone": "tproduct/tproduct",
+            "hydrated_lime": "tproduct/tproduct",
             "natural_gas": "GWh/tproduct",
             "electricity": "GWh/tproduct",
             "carbon": "tCO2/tproduct",
@@ -172,12 +181,14 @@ class LimingOaeParameters(DatasetCollection):
             element,
             "conversion_factor",
             [
-                {k: {"default_value": v, "unit": units[k]}}
+                {k: {"default_value": v / limestone, "unit": units[k]}}
                 for k, v in coefficients.items()
             ],
             None,
             "Convert Mitraki's natural-gas oxyfuel inputs from quicklime to dry "
             "hydrate using 74.1/56.08. Add Foteinis et al.'s hydration electricity. "
+            f"Divide all flows by {limestone:g} t limestone/t dry hydrate to "
+            "reference the limestone input. "
             "Capture is 90% of calcination plus fuel CO2, using the baseline IPCC "
             "natural-gas factor. Captured CO2 enters the carbon network and earns "
             "a credit at geological storage.",
@@ -188,29 +199,37 @@ class LimingOaeParameters(DatasetCollection):
             element,
             "carbon_intensity_technology",
             self._value("production", "process_co2_t_per_t_cao")
-            / self.HYDRATION_MASS_RATIO,
+            / self._value("production", "limestone_t_per_t_cao"),
             "ton/tproduct",
-            "Gross calcination emissions are charged once. Fuel emissions are accounted"
-            " by the existing gas system; captured carbon is credited only at storage.",
+            "Charge gross calcination emissions per tonne of limestone feed. Fuel "
+            "emissions are accounted by the gas system; captured carbon is credited "
+            "only at storage.",
+        )
+
+    def _capex_per_limestone_tph(self, price_year: int) -> float:
+        return (
+            self.get_capex_euro_per_tph(price_year)
+            / self.get_limestone_t_per_t_hydrate()
         )
 
     def get_production_capex(self, element) -> Attribute:
         return self._attribute(
             element,
             "capex_specific_conversion",
-            self.get_capex_euro_per_tph(element.settings.time.price_year),
+            self._capex_per_limestone_tph(element.settings.time.price_year),
             "Euro/(tproduct/h)",
             "Recover installed costs from Mitraki's annualized component costs "
             "using their reported rates and lifetimes. Convert to dry-hydrate "
             "nameplate capacity at 8760 h/year and add Pacific Lime's hydration "
-            "package at 15 t/h. Convert to the model price year using ECB data.",
+            "package at 15 t/h. Convert to the model price year using ECB data "
+            "and express per t limestone/h nameplate.",
         )
 
     def get_production_fixed_opex(self, element) -> Attribute:
         return self._attribute(
             element,
             "opex_specific_fixed",
-            self.get_capex_euro_per_tph(element.settings.time.price_year)
+            self._capex_per_limestone_tph(element.settings.time.price_year)
             * self._value("fixed_opex", "fixed_opex_fraction"),
             "Euro/(tproduct/h)",
             "Use the 2.5% annual fixed O&M fallback from DESNZ, p. 23. "
@@ -225,33 +244,18 @@ class LimingOaeParameters(DatasetCollection):
         return self._attribute(
             element,
             "opex_specific_variable",
-            self.get_water_m3_per_t() * cfg.water_euro_per_m3 * inflation,
+            self.get_water_m3_per_t()
+            * cfg.water_euro_per_m3
+            * inflation
+            / self.get_limestone_t_per_t_hydrate(),
             "Euro/tproduct",
             "Use about twice the stoichiometric water, as described by JRC. "
             "Price it at an assumed "
             f"{cfg.water_euro_per_m3:g} "
             f"EUR{cfg.utility_price_year}/m3 and adjusted to "
-            "the model price year. No water network, separate ASU/CPU cooling "
-            "charge or heat revenue.",
-        )
-
-    def get_limestone_price(self, element) -> Attribute:
-        cfg = element.settings.liming_oae
-        inflation = self._euro_factor(
-            cfg.utility_price_year, element.settings.time.price_year
-        )
-        return self._attribute(
-            element,
-            "price_import",
-            cfg.limestone_euro_per_t * inflation,
-            "Euro/tproduct",
-            "Assumed kiln-ready limestone procurement at "
-            f"{cfg.limestone_euro_per_t:g} "
-            f"EUR{cfg.utility_price_year}/t, adjusted to the "
-            "model price year and informed by"
-            " Mitraki's 0.02 EUR/kg. Source price-year and delivery boundary are"
-            " unclear; no separate quarry, preparation or quarry-to-plant freight"
-            " inventory is added.",
+            "the model price year, per tonne of limestone feed. Limestone is "
+            "purchased through its carrier, not charged in plant OPEX. No water "
+            "network, separate ASU/CPU cooling charge or heat revenue.",
         )
 
     def get_production_lifetime(self, element) -> Attribute:
@@ -351,13 +355,23 @@ class LimingOaeParameters(DatasetCollection):
 
     def get_capacity_addition_unbounded(self, element, kilns: float) -> Attribute:
         """Normalize the regional nameplate allowance for the native constraint."""
+        if kilns == 0:
+            return self._attribute(
+                element,
+                "capacity_addition_unbounded",
+                0,
+                element.power_unit,
+                "No exogenous kiln allowance. Native diffusion from previous "
+                "builds and the market share of qualifying prior limestone-reference "
+                "capacity remain available.",
+            )
         interval = element.model.config.system.interval_between_years
         regional = (
             kilns
             * (interval / 4)
             * self.QUICKLIME_T_PER_KILN_DAY
             / 24
-            * self.HYDRATION_MASS_RATIO
+            * self._value("production", "limestone_t_per_t_cao")
         )
         # Native diffusion sums over all model nodes, including ineligible ones.
         # The conversion-technology mask excludes transport edges.
@@ -370,8 +384,9 @@ class LimingOaeParameters(DatasetCollection):
             f"Assume {kilns:g} dedicated OAE kiln equivalents per four calendar "
             f"years, scaled to the {interval}-year investment interval. The "
             "Peggau PFR benchmark is 300 t quicklime/day per kiln "
-            "(https://www.wietersdorfer.com/en/peggau/). Convert nameplate to dry "
-            "hydrate with 74.1/56.08. Carmeuse Carbon Hub CPT01's roughly "
+            "(https://www.wietersdorfer.com/en/peggau/). Convert to limestone "
+            "nameplate using Mitraki's limestone input per tonne of quicklime; "
+            "divide by all model nodes. Carmeuse Carbon Hub CPT01's roughly "
             "0.20 Mt/year provides industrial scale context for the assumption.",
         )
 

@@ -7,6 +7,10 @@ from zen_europe.datasets.dataset_collections.technology_cost_database import (
 )
 from zen_europe.datasets.datasets.carrier.material_economics import MaterialEconomics
 from zen_europe.datasets.datasets.financial.dea import DEA
+from zen_europe.datasets.datasets.technology.cement_limestone_reference import (
+    LIMESTONE_BASIS_SOURCES,
+    LIMESTONE_T_PER_T_CLINKER,
+)
 from zen_europe.datasets.datasets.technology.IOGP_carbon_storage_projects import (
     IOGPCarbonStorageProjects,
 )
@@ -177,14 +181,14 @@ class CementPostComb(RetrofittingTechnology):
         Return the retrofit flow coupling factor of cement post-combustion
         capture.
         """
-        material_economics_dataset = MaterialEconomics(source_path=self.source_path)
+        material_economics = MaterialEconomics(source_path=self.source_path)
         dea_dataset = DEA(source_path=self.source_path)
-        clinker_carbon_intensity = (
-            material_economics_dataset._CARBON_INTENSITY_CEMENT_KILN
-        )
+        clinker_carbon_intensity = material_economics.PROCESS_CO2_T_PER_T_CLINKER
         carbon_capture_rate_cement = dea_dataset.get_capture_rate_CCS()
         retrofit_flow_coupling_factor = (
-            clinker_carbon_intensity * carbon_capture_rate_cement
+            clinker_carbon_intensity
+            * carbon_capture_rate_cement
+            / LIMESTONE_T_PER_T_CLINKER
         )
         attr = self.retrofit_flow_coupling_factor
         attr.set_data(
@@ -199,9 +203,14 @@ class CementPostComb(RetrofittingTechnology):
                     "2050') and the carbon capture rate for cement "
                     "(0.9, DEA technology catalogue for carbon capture, "
                     "transport and storage, Post-combustion carbon capture "
-                    "in a cement plant)."
+                    "in a cement plant), per tonne of the base kiln's limestone "
+                    "reference flow (1.248 tonnes limestone per tonne clinker)."
                 ),
-                metadata=material_economics_dataset.metadata,
+                metadata={
+                    material_economics.name: material_economics.metadata,
+                    dea_dataset.name: dea_dataset.metadata,
+                    **LIMESTONE_BASIS_SOURCES,
+                },
             ),
         )
         return attr

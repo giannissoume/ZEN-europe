@@ -11,7 +11,31 @@ class BiocharCdrSettings(SettingsCategory):
 
     name: ClassVar[str] = "biochar_cdr"
 
-    delivery_km: float = Field(default=100, ge=0, allow_inf_nan=False)
-    eligible_arable_fraction: float = Field(default=1, ge=0, le=1)
-    # Fixed annualization of the certification benchmark, not the model horizon.
-    deployment_period_years: float = Field(default=25, gt=0, allow_inf_nan=False)
+    delivery_km: float = Field(
+        default=100,
+        ge=0,
+        allow_inf_nan=False,
+        description=(
+            "Scenario assumption for road delivery distance from production to "
+            "application, in kilometres."
+        ),
+    )
+    eligible_arable_fraction: float = Field(
+        default=1,
+        ge=0,
+        le=1,
+        description=(
+            "Scenario assumption for the share of arable land treated as "
+            "eligible for biochar application."
+        ),
+    )
+    deployment_period_years: float = Field(
+        default=25,
+        gt=0,
+        allow_inf_nan=False,
+        description=(
+            "Scenario assumption that annualizes the EU cumulative certification "
+            "benchmark of 50 t/ha. This is a fixed deployment proxy, not the "
+            "model time horizon."
+        ),
+    )

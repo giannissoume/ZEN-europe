@@ -2,8 +2,9 @@
 
 from zen_creator import AssumptionInformation, Attribute, Carrier
 
-from zen_europe.datasets.dataset_collections.liming_oae_parameters import (
-    LimingOaeParameters,
+from zen_europe.datasets.datasets.financial.ECB import ECBInflation
+from zen_europe.datasets.datasets.technology.mitraki_lime_production import (
+    MitrakiLimeProduction,
 )
 
 
@@ -42,7 +43,28 @@ class Limestone(Carrier):
         )
 
     def _set_price_import(self) -> Attribute:
-        """Return the kiln-ready procurement proxy."""
-        return LimingOaeParameters(self.source_path).get_limestone_price(
-            self
+        """Price the shared carrier once, without loading marine-service datasets."""
+        cfg = self.settings.liming_oae
+        ecb = ECBInflation(self.source_path)
+        inflation = ecb.get_inflation_rate(
+            cfg.utility_price_year, self.settings.time.price_year
+        )
+        return self.price_import.set_data(
+            default_value=cfg.limestone_euro_per_t * inflation,
+            unit="Euro/tproduct",
+            source=AssumptionInformation(
+                description=(
+                    "Shared cement and liming scenario assumption: the existing "
+                    f"liming procurement price of {cfg.limestone_euro_per_t:g} "
+                    f"EUR{cfg.utility_price_year}/t, adjusted to the model price "
+                    "year. Mitraki reports 0.02 EUR/kg; the price year and delivery "
+                    "boundary are unclear. Cormos (2022), Fuel 320, 123907, Table 4 "
+                    "is a cement-model precedent, not a second charge. No separate "
+                    "quarry, preparation or quarry-to-plant freight inventory."
+                ),
+                metadata={
+                    "lime production": MitrakiLimeProduction(self.source_path).metadata,
+                    "price-year conversion": ecb.metadata,
+                },
+            ),
         )
