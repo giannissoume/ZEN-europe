@@ -26,6 +26,8 @@ from zen_europe.datasets.dataset_collections.liming_oae_parameters import (
 from zen_europe.elements.conversion_technologies.carbon_storage import CarbonStorage
 from zen_europe.model_creator import DATA_PATH, ZenEuropeModel
 
+LEGACY_DATA = DATA_PATH.parent / "tests" / "fixtures" / "legacy"
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 OUTPUT = HERE / "outputs"
@@ -53,7 +55,7 @@ def build(
 ):
     Dataset._registries.clear()
     DatasetCollection._registries.clear()
-    config = yaml.safe_load((DATA_PATH / "zen_europe_config.yaml").read_text())
+    config = yaml.safe_load((LEGACY_DATA / "zen_europe_config.yaml").read_text())
     config["source_path"] = str(DATA_PATH / "raw_data")
     nodes = list(nodes or (node,))
     first = years[0]

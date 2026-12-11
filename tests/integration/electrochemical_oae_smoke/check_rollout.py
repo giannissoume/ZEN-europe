@@ -10,6 +10,8 @@ from pathlib import Path
 
 from build_and_run import HOURS, HYDROGEN_MW, TECHNOLOGY, Case, build, solve
 
+LEGACY_DATA = DATA_PATH.parent / "tests" / "fixtures" / "legacy"
+
 ROLLOUT_VARIANT = "bcr_erw_oae_electrochemical_rollout"
 CONTROL_VARIANT = "bcr_erw_oae_electrochemical"
 SETTING = "regional_rollout_tco2_per_year"
@@ -55,7 +57,7 @@ def build_case(case: RolloutCase, work: Path) -> Path:
     from zen_europe.model_creator import DATA_PATH
 
     nodes = list(case.demand)
-    models = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    models = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
     name = ROLLOUT_VARIANT if case.rollout else CONTROL_VARIANT
     settings = {
         "investment": {"use_diffusion_rates": True, "use_existing_capacities": False},

@@ -10,6 +10,8 @@ from pathlib import Path
 
 from build_and_run import HYDROGEN_MW, TECHNOLOGY, Case, build, solve
 
+LEGACY_DATA = DATA_PATH.parent / "tests" / "fixtures" / "legacy"
+
 CONTROL = "bcr_erw_oae_electrochemical_rollout_2034"
 ALTERNATIVE = f"{CONTROL}_hydrogen_reference"
 YEARS = (2030, 2034, 2038, 2042)
@@ -26,7 +28,7 @@ def build_case(name, work):
 
     from zen_europe.model_creator import DATA_PATH
 
-    models = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    models = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
     variant = CONTROL if name.endswith("control") else ALTERNATIVE
     settings = {
         "electrochemical_oae": models.settings_patch(variant)["electrochemical_oae"],
@@ -256,7 +258,7 @@ def main():
 
     output = args.output.resolve()
     checker = [str(args.solver_cli.parent / "python"), __file__]
-    models = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    models = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
     exchange = ECBDollar2Euro(DATA_PATH / "raw_data").get_dollar2euro(2025)
     equivalence = output / "equivalent"
     equivalence.mkdir(parents=True, exist_ok=True)

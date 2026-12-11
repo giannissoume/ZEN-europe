@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pandas as pd
 
+LEGACY_DATA = DATA_PATH.parent / "tests" / "fixtures" / "legacy"
+
 PARENT = "bcr_erw_oae_electrochemical_rollout"
 COMPARISON = f"{PARENT}_2034"
 KILN = "lime_production_ccs"
@@ -75,7 +77,7 @@ def build(case):
 
     from zen_europe.model_creator import DATA_PATH
 
-    models = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    models = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
     settings = models.settings_patch(PARENT if case.parent else COMPARISON)
 
     def configure(model, source, coeff):

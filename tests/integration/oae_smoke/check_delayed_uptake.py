@@ -7,6 +7,8 @@ import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+LEGACY_DATA = DATA_PATH.parent / "tests" / "fixtures" / "legacy"
+
 HOURS = 8760
 TONNES = 1000
 NODES = ("DE", "FR")
@@ -55,7 +57,7 @@ def build_case(case, fixture):
 
     from zen_europe.model_creator import DATA_PATH
 
-    models = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    models = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
     settings = models.settings_patch("bcr_erw_oae_liming_delayed")
     settings = {
         "basalt_erw": {"use_delayed_removal": case.erw_delay},

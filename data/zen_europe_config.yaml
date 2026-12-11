@@ -17,7 +17,7 @@ settings:
   time:
     reference_year: 2026
     last_year: 2050
-    interval_between_years: 4
+    interval_between_years: 2
 
 # settings that go into the energy_system folder
 energy_system:
@@ -61,3 +61,16 @@ energy_system:
   parameters_interpolation_off:
     parameter_name:
       - carbon_emissions_annual_limit
+
+solver:
+  name: gurobi
+  save_parameters: true
+  save_duals: true
+  solver_options:
+    Method: 2
+    NodeMethod: 2
+    BarHomogeneous: 1
+    DualReductions: 0
+    Threads: 16
+    Crossover: 0
+    ScaleFlag: 2

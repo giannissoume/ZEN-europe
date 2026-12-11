@@ -17,6 +17,8 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
+LEGACY_DATA = DATA_PATH.parent / "tests" / "fixtures" / "legacy"
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 OUTPUT = HERE / "outputs"
@@ -36,13 +38,13 @@ def check_variant_registration() -> None:
 
     from zen_europe.model_creator import DATA_PATH
 
-    variants = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    variants = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
     for name in ("erw_only", "bcr_erw", "erw_oae", "bcr_erw_oae"):
         settings = Settings.load_from_yaml(
-            DATA_PATH / "zen_europe_config.yaml", patch=variants.settings_patch(name)
+            LEGACY_DATA / "zen_europe_config.yaml", patch=variants.settings_patch(name)
         )
         model = Model.from_config(
-            DATA_PATH / "zen_europe_config.yaml", settings=settings
+            LEGACY_DATA / "zen_europe_config.yaml", settings=settings
         )
         assert "basalt_grinding" in model.elements
         assert "basalt" in model.elements and "ground_basalt" in model.elements
@@ -77,7 +79,7 @@ def build_dataset(
 
     Dataset._registries.clear()
     DatasetCollection._registries.clear()
-    config = yaml.safe_load((DATA_PATH / "zen_europe_config.yaml").read_text())
+    config = yaml.safe_load((LEGACY_DATA / "zen_europe_config.yaml").read_text())
     config["source_path"] = str(DATA_PATH / "raw_data")
     config["settings"] = {
         "time": {

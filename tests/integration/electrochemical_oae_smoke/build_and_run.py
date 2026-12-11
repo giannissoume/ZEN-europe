@@ -9,6 +9,8 @@ import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+LEGACY_DATA = DATA_PATH.parent / "tests" / "fixtures" / "legacy"
+
 TECHNOLOGY = "seawater_mineralization"
 HOURS = 8760
 HYDROGEN_MW = 0.6216
@@ -44,7 +46,7 @@ def build(
     source = AssumptionInformation(
         description="Synthetic electricity, freight and industrial hydrogen offtake."
     )
-    config = yaml.safe_load((DATA_PATH / "zen_europe_config.yaml").read_text())
+    config = yaml.safe_load((LEGACY_DATA / "zen_europe_config.yaml").read_text())
     config["source_path"] = str(DATA_PATH / "raw_data")
     first, *rest = case.years
     nodes = list(nodes or (case.node,))

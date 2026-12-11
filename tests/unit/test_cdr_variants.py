@@ -12,6 +12,8 @@ from zen_europe.model_creator import DATA_PATH, ZenEuropeModel
 from zen_europe.settings.basalt_erw import DELAYED_ERW_PLUGIN, DELAYED_INTENSITY_UNIT
 from zen_europe.settings.structure import StructureSettings
 
+LEGACY_DATA = DATA_PATH.parent / "tests" / "fixtures" / "legacy"
+
 VARIANTS = {
     "baseline": (False, False, False, False),
     "bcr": (True, False, False, False),
@@ -43,7 +45,7 @@ VARIANTS = {
 
 
 def test_declared_cdr_variants_and_defaults():
-    variants = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    variants = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
     assert variants.names == list(VARIANTS)
     assert "basalt_erw" not in StructureSettings().set_sectors
     assert "liming_oae" not in StructureSettings().set_sectors
@@ -53,7 +55,7 @@ def test_declared_cdr_variants_and_defaults():
 @pytest.mark.parametrize("liming", [False, True])
 def test_cement_owns_shared_limestone(liming):
     """Cement owns limestone; liming may consume it when cement is present."""
-    config = DATA_PATH / "zen_europe_config.yaml"
+    config = LEGACY_DATA / "zen_europe_config.yaml"
     sectors = ["cement"]
     if liming:
         sectors = [*StructureSettings().set_sectors, "liming_oae"]
@@ -69,7 +71,7 @@ def test_cement_owns_shared_limestone(liming):
 
 def test_liming_without_cement_fails_validation():
     """Liming requires cement; missing cement must not invent a supply sector."""
-    config = DATA_PATH / "zen_europe_config.yaml"
+    config = LEGACY_DATA / "zen_europe_config.yaml"
     sectors = [s for s in StructureSettings().set_sectors if s != "cement"]
     sectors.append("liming_oae")
     settings = Settings.load_from_yaml(
@@ -81,11 +83,11 @@ def test_liming_without_cement_fails_validation():
 
 @pytest.mark.parametrize("name,enabled", VARIANTS.items())
 def test_cdr_application_combination(name, enabled):
-    variants = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    variants = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
     settings = Settings.load_from_yaml(
-        DATA_PATH / "zen_europe_config.yaml", patch=variants.settings_patch(name)
+        LEGACY_DATA / "zen_europe_config.yaml", patch=variants.settings_patch(name)
     )
-    model = Model.from_config(DATA_PATH / "zen_europe_config.yaml", settings=settings)
+    model = Model.from_config(LEGACY_DATA / "zen_europe_config.yaml", settings=settings)
     bcr, erw, oae, electrochemical = enabled
     for technology, active in (
         ("biochar_application", bcr),
@@ -119,8 +121,8 @@ def test_cdr_application_combination(name, enabled):
 
 
 def test_2034_comparison_preserves_baseline_and_electrochemical_rollout():
-    config = DATA_PATH / "zen_europe_config.yaml"
-    variants = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    config = LEGACY_DATA / "zen_europe_config.yaml"
+    variants = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
     parent_settings = Settings.load_from_yaml(
         config, patch=variants.settings_patch("bcr_erw_oae_electrochemical_rollout")
     )
@@ -151,8 +153,8 @@ def test_2034_comparison_preserves_baseline_and_electrochemical_rollout():
 
 
 def test_selected_combined_variant_delays_only_erw(tmp_path):
-    config = DATA_PATH / "zen_europe_config.yaml"
-    variants = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    config = LEGACY_DATA / "zen_europe_config.yaml"
+    variants = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
     parent = "bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference"
     models = []
     for name in (parent, parent + "_erw_delayed"):
@@ -198,8 +200,8 @@ def test_selected_combined_variant_delays_only_erw(tmp_path):
 def test_sequential_variants_use_their_own_cdr_settings(monkeypatch):
     """Build two variants in one process while reusing the source collections."""
     monkeypatch.setattr(DatasetCollection, "_registries", {})
-    config = DATA_PATH / "zen_europe_config.yaml"
-    variants = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    config = LEGACY_DATA / "zen_europe_config.yaml"
+    variants = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
 
     def build(name, **overrides):
         patch = variants.settings_patch(name) | overrides
@@ -307,8 +309,8 @@ def test_delayed_erw_changes_only_removal_and_writes_paired_config(
 ):
     from zen_creator import Dataset, DatasetCollection
 
-    config = DATA_PATH / "zen_europe_config.yaml"
-    variants = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    config = LEGACY_DATA / "zen_europe_config.yaml"
+    variants = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
     parent = "bcr_erw_oae_electrochemical_rollout_2034"
     delayed = parent + "_erw_delayed"
 
@@ -362,8 +364,8 @@ def test_delayed_erw_changes_only_removal_and_writes_paired_config(
 
 
 def test_liming_delay_preserves_control_and_serializes_source_weights():
-    config = DATA_PATH / "zen_europe_config.yaml"
-    variants = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    config = LEGACY_DATA / "zen_europe_config.yaml"
+    variants = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
 
     def variant(name):
         settings = Settings.load_from_yaml(config, patch=variants.settings_patch(name))
@@ -404,11 +406,11 @@ def test_delayed_dataset_preserves_generation_config_inside_output(tmp_path):
     output = tmp_path / "delayed"
     output.mkdir()
     config = output / "config.yaml"
-    data = yaml.safe_load((DATA_PATH / "zen_europe_config.yaml").read_text())
+    data = yaml.safe_load((LEGACY_DATA / "zen_europe_config.yaml").read_text())
     data["source_path"] = str(DATA_PATH / "raw_data")
     original = yaml.safe_dump(data)
     config.write_text(original)
-    variants = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    variants = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
     patch = variants.settings_patch(
         "bcr_erw_oae_electrochemical_rollout_2034_erw_delayed"
     )

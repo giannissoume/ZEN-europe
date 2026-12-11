@@ -7,6 +7,8 @@ import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+LEGACY_DATA = DATA_PATH.parent / "tests" / "fixtures" / "legacy"
+
 PARENT = "bcr_erw_oae_electrochemical_rollout_2034"
 DELAYED = PARENT + "_erw_delayed"
 PLUGIN = "zen_europe_erw_timing"
@@ -54,7 +56,7 @@ def build(case, fixture):
     from zen_europe.model_creator import DATA_PATH
 
     name = DELAYED if case.delayed else PARENT
-    models = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    models = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
 
     def configure(model, source):
         # The physical one-tonne schedule is a small flow in ktproduct/hour.

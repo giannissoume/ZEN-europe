@@ -1,24 +1,28 @@
 # CDR model variants and delayed uptake
 
-Use the IDs in `data/models.yaml` with
-`zen-europe --model`. These are ZEN-Europe model variants. ZEN-garden
-scenarios are variations evaluated within a generated dataset. The
-[baseline tutorial](tutorials.rst) explains how variants inherit settings
-and how to override them.
+Generate a final report variant with `zen-europe --model S0` through
+`zen-europe --model S5`. The variants use 50 operating steps and two-year
+investment intervals from 2026 to 2050. The default solver configuration
+uses Gurobi barrier without crossover and exports parameters and duals.
 
-| Standalone variant | Added removal pathway |
+| Variant | Pathways added to the preceding case |
 | --- | --- |
-| `bcr` | Biochar soil application |
-| `erw_only` | Enhanced rock weathering |
-| `oae_only` | Liming ocean alkalinity enhancement |
-| `electrochemical_oae_only` | Electrochemical seawater mineralization |
+| `S0` | Reference case with DACCS, BECCS and biochar-to-hard-coal substitution |
+| `S1` | Biochar soil application |
+| `S2` | Basalt ERW with immediate credit |
+| `S3` | Delayed ERW uptake replaces immediate credit |
+| `S4` | Delayed liming with limestone-reference rollout |
+| `S5` | Hydrogen-reference seawater mineralization with rollout |
 
-The branch's `baseline` variant disables soil biochar application and
-retains biochar-to-hard-coal substitution. The branch's generation config
-uses 2026–2050 on a four-year grid. Consult the generated element
-`sources.md` for default values, derivations and source notes. The 22-unit
-rollout comparisons use project-specific overrides in the archived Euler
-input bundles.
+Both marine pathways can first build in 2034. They use 13% annual diffusion,
+zero fixed capacity-addition allowance and the shared 2% market-share
+parameter. For variant inheritance and solver sensitivities, see
+[Tutorials 5 and 6](tutorials.rst).
+
+The historical examples below use the original four-year configuration and
+variant definitions preserved in `tests/fixtures/legacy/`. The legacy
+configuration automatically loads its sibling models file. Consult the
+generated element `sources.md` for assumptions, derivations and source notes.
 
 ## Defaults for new OAE variants
 
@@ -27,14 +31,13 @@ in 2034. Seawater mineralization uses `reference_carrier = hydrogen` and
 `capacity_addition_unbounded = 0`. Liming uses a 13% annual
 `max_diffusion_rate` when a rollout is enabled.
 
-The standalone variants keep their start and rollout settings. The cement
+The historical standalone variants retain their original start and rollout settings. The cement
 sector owns the shared limestone carrier described below, and liming requires
 cement. Archived inputs and results retain their original bases.
 
 ## Historical olivine-reference rollout
 
-Generate the rollout sensitivity with
-`zen-europe --model bcr_erw_oae_electrochemical_rollout`. It inherits
+Generate `bcr_erw_oae_electrochemical_rollout` with the legacy configuration. It inherits
 `bcr_erw_oae_electrochemical`, the comparison without a dedicated
 electrochemical rollout. The coastal capacity limits still apply.
 
@@ -53,7 +56,7 @@ report describes early-stage ocean-based removal and uncertainty about
 European deployment. [Chen et al., §5](https://doi.org/10.1021/jacs.6c13870) ·
 [European Commission/Ramboll, §4.2.6](https://doi.org/10.2834/0004994)
 
-To run a 50,000 tCO₂/year case, copy `data/models.yaml` and set this value in
+To run a 50,000 tCO₂/year case, copy `tests/fixtures/legacy/models.yaml` and set this value in
 the copy, then pass `--models_path` with the path to the copy.
 
 ```yaml
@@ -79,7 +82,8 @@ from the ZEN-Europe generation environment.
 ## Four pathways with hydrogen-reference rollout and delayed ERW
 
 ```bash
-zen-europe --model bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference_erw_delayed
+zen-europe --config_path tests/fixtures/legacy/zen_europe_config.yaml \
+  --model bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference_erw_delayed
 ```
 
 For the immediate ERW comparison, use the same model name without
@@ -126,8 +130,8 @@ Cement has no diffusion limit and no new initial stock: the kiln still starts
 at zero, and endogenous cement builds can contribute in subsequent periods.
 The allowance can be used only at eligible coastal nodes from 2034.
 
-The immediate/delayed ERW pair in `data/models.yaml` uses
-`liming_oae.rollout_kilns_per_four_years: 0` as the first-run candidate.
+The historical hydrogen-reference ERW comparison uses
+`liming_oae.rollout_kilns_per_four_years: 0`, as do report variants S4 and S5.
 This zero turns off **only the fixed allowance**. Override it with `2` in a
 copy passed via `--models_path` to add `2 × 300 / 24 × 1.94 = 48.5`
 t limestone/h per four years across the model (24.25 on a two-year grid).
@@ -165,7 +169,8 @@ CAPEX, fixed O&M and retrofit relationships are unchanged per tonne of clinker.
 ## Historical four-pathway comparison with a common OAE start
 
 ```bash
-zen-europe --model bcr_erw_oae_electrochemical_rollout_2034
+zen-europe --config_path tests/fixtures/legacy/zen_europe_config.yaml \
+  --model bcr_erw_oae_electrochemical_rollout_2034
 ```
 
 This variant inherits the olivine-based allowance from
@@ -261,7 +266,8 @@ model year.
 
 ```bash
 variant=bcr_erw_oae_electrochemical_rollout_2034_hydrogen_reference_erw_delayed
-zen-europe --model "$variant"
+zen-europe --config_path tests/fixtures/legacy/zen_europe_config.yaml \
+  --model "$variant"
 
 # In the solver environment
 dataset="data/created_models/$variant"
@@ -322,8 +328,10 @@ reproduce the weights, see
 `data/raw_data/03-technology/oae_liming/atlas_review/README.md`.
 
 ```bash
-zen-europe --model bcr_erw_oae
-zen-europe --model bcr_erw_oae_liming_delayed
+zen-europe --config_path tests/fixtures/legacy/zen_europe_config.yaml \
+  --model bcr_erw_oae
+zen-europe --config_path tests/fixtures/legacy/zen_europe_config.yaml \
+  --model bcr_erw_oae_liming_delayed
 
 # In the solver environment
 zen-garden --config data/created_models/bcr_erw_oae_liming_delayed/config.yaml

@@ -12,6 +12,8 @@ from zen_creator.elements.carriers.carrier import GenericCarrier
 
 from zen_europe.model_creator import DATA_PATH
 
+LEGACY_DATA = DATA_PATH.parent / "tests" / "fixtures" / "legacy"
+
 ROOT = DATA_PATH.parent
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "outputs"
@@ -62,7 +64,7 @@ def solve(dataset: Path, *, infeasible: bool = False) -> Path:
 def build(name, app=True, force=True, above=False, coapplication=False):
     Dataset._registries.clear()
     DatasetCollection._registries.clear()
-    cfg = yaml.safe_load((DATA_PATH / "zen_europe_config.yaml").read_text())
+    cfg = yaml.safe_load((LEGACY_DATA / "zen_europe_config.yaml").read_text())
     cfg["source_path"] = str(DATA_PATH / "raw_data")
     cfg["settings"] = {
         "time": {

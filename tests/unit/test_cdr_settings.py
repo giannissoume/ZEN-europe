@@ -17,6 +17,8 @@ from zen_europe.elements.conversion_technologies.biochar_application import (
 )
 from zen_europe.model_creator import DATA_PATH, create_model
 
+LEGACY_DATA = DATA_PATH.parent / "tests" / "fixtures" / "legacy"
+
 DEFAULTS = {
     "biochar_cdr": {
         "delivery_km": 100,
@@ -329,7 +331,7 @@ def test_nonfinite_assumptions_fail_during_loading(
 
 def test_custom_cdr_example_inherits_european_model(tmp_path):
     """Add the example only to a temporary copy of the established variants."""
-    original = yaml.safe_load((DATA_PATH / "models.yaml").read_text())
+    original = yaml.safe_load((LEGACY_DATA / "models.yaml").read_text())
     original["models"].update(
         yaml.safe_load("""
 custom_cdr:
@@ -348,7 +350,7 @@ custom_cdr:
     models_path = tmp_path / "models.yaml"
     models_path.write_text(yaml.safe_dump(original))
     variants = ModelSet.load_from_yaml(models_path)
-    config = DATA_PATH / "zen_europe_config.yaml"
+    config = LEGACY_DATA / "zen_europe_config.yaml"
     parent = Settings.load_from_yaml(config, patch=variants.settings_patch("bcr_erw"))
     child = Settings.load_from_yaml(config, patch=variants.settings_patch("custom_cdr"))
 

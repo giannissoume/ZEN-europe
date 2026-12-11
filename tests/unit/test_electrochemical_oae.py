@@ -19,6 +19,8 @@ from zen_europe.model_creator import DATA_PATH
 from zen_europe.settings.electrochemical_oae import ElectrochemicalOaeSettings
 from zen_europe.utils.constants import Constants
 
+LEGACY_DATA = DATA_PATH.parent / "tests" / "fixtures" / "legacy"
+
 
 def factors(plant):
     return {
@@ -29,8 +31,8 @@ def factors(plant):
 
 
 def variant(name, **settings_patch):
-    config = DATA_PATH / "zen_europe_config.yaml"
-    models = ModelSet.load_from_yaml(DATA_PATH / "models.yaml")
+    config = LEGACY_DATA / "zen_europe_config.yaml"
+    models = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
     patch = models.settings_patch(name)
     for category, values in settings_patch.items():
         patch[category] = patch.get(category, {}) | values
