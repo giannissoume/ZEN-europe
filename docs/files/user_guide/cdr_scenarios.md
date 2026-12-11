@@ -221,17 +221,22 @@ interpreting storage results; the model does not track the origin of pooled gas.
 
 ## Solver setup for delayed uptake
 
-Generate inputs in the ZEN-Europe environment. In the ZEN-garden 3.4.0
-solver environment, install the shared plugin once.
+Generate inputs in the ZEN-Europe environment. Install the root package of
+the ZEN-garden-plugins fork in the solver environment. The
+`delayed-uptake` extra selects ZEN-garden 3.4.0. The same config keys work
+with generated and archived datasets. If either standalone package
+(`zen-europe-delayed-uptake` or `zen-europe-erw-timing`) is installed,
+uninstall it first so each plugin is registered once.
 
 ```bash
-python -m pip install ./plugins/zen_europe_delayed_uptake
+delayed_uptake='zen-garden-plugins[delayed-uptake] @ git+https://github.com/giannissoume/ZEN-garden-plugins.git@40bf51ec326af2dc3ba9ffba8ceb40073617ac70'
+python -m pip install "$delayed_uptake"
 ```
 
-For offline installation, build a wheel with
-`python -m pip wheel --no-deps ./plugins/zen_europe_delayed_uptake`
-and install it in the solver environment with
-`python -m pip install --no-deps <wheel>`.
+For an offline solver environment with ZEN-garden 3.4.0, run
+`python -m pip wheel --no-deps "$delayed_uptake"` on a machine with network
+access. Transfer the resulting wheel and install it in the solver environment
+with `python -m pip install --no-deps <wheel>`.
 
 Solve with the generated dataset's own `config.yaml`, including when
 generating with `--all`. Delayed uptake requires

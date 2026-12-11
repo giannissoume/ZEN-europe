@@ -40,7 +40,7 @@ separately exercises cement's contribution and the zero/two-kiln sensitivity at 
 ## Delayed ocean uptake
 
 Use the liming smoke command in the
-[plugin README](../../../plugins/zen_europe_delayed_uptake/README.md).
+[plugin guide](https://github.com/giannissoume/ZEN-garden-plugins/blob/40bf51ec326af2dc3ba9ffba8ceb40073617ac70/docs/files/available_plugins/delayed_uptake/delayed_uptake.rst).
 
 The cases verify elapsed-year uptake with unequal operating-step durations,
 four- and two-year investment grids, the shortened final block, uptake after
