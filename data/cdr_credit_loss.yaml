@@ -1,0 +1,5 @@
+# S5 follow-up: apply the existing ZEN-Europe discharge-loss setting.
+S5:
+  S5_credit_loss_20:
+    electrochemical_oae:
+      discharge_loss_fraction: 0.20

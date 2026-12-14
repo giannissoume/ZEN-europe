@@ -35,8 +35,9 @@ sha256sum -c --quiet inputs.sha256
 test -x "$verified/solver/bin/python"
 ln -s "$verified/solver" solver
 cp "$verified/installed-packages.txt" "$verified/wheel.sha256" .
-test "$(wc -l < cases.tsv)" -eq 12
+count=$(wc -l < cases.tsv)
+test "$count" -gt 0
 sbatch --test-only --account="$account" --job-name=cdr-sensitivity run.sbatch
-job=$(sbatch --parsable --account="$account" --job-name=cdr-sensitivity --array=0-11 run.sbatch)
+job=$(sbatch --parsable --account="$account" --job-name=cdr-sensitivity --array="0-$((count - 1))" run.sbatch)
 printf 'Array %s\n' "${job%%;*}" | tee array-job.txt
 EULER

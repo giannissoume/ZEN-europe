@@ -63,6 +63,26 @@ solver environment and allocates 16 CPUs and 320 GB per task. Each task
 writes to its own result directory and checks the saved variables, parameters
 and duals before reporting success.
 
+### Electrochemical removal-credit follow-up
+
+`data/cdr_credit_loss.yaml` defines a separate S5 case with
+`electrochemical_oae.discharge_loss_fraction: 0.20`. The preparation script
+evaluates this setting through ZEN-Europe and stages only the resulting carbon
+intensity as an overlay on the frozen S5 dataset. It checks that the coefficient
+is 80% of the original credit on the hydrogen-output basis.
+
+```bash
+# Prepare using the ZEN-Europe Python environment.
+python ZEN-europe/scripts/cdr_sensitivities/prepare.py \
+  euler-runs-report/s5-credit-loss-50x2 --plan ZEN-europe/data/cdr_credit_loss.yaml
+# Verify using the ZEN-garden Python environment.
+python ZEN-europe/scripts/cdr_sensitivities/verify.py \
+  euler-runs-report/s5-credit-loss-50x2 S5
+```
+
+The launcher submits only the listed follow-up task. Configure its local
+`euler.env` as for the first batch.
+
 ## Defaults for new OAE variants
 
 For new variants that use the defaults, both OAE pathways are first eligible

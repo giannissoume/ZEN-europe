@@ -28,6 +28,7 @@ CHECKS = {
     },
     "S5": {
         "seawater_mineralization": [
+            "carbon_intensity_technology",
             "max_diffusion_rate",
             "capacity_limit",
             "capex_specific_conversion",
@@ -75,7 +76,15 @@ def verify(batch, parent):
     plan = yaml.safe_load((batch / "cdr_sensitivities.yaml").read_text())[parent]
     baseline = REPORT / PARENTS[parent] / "inputs" / parent
     base, plugins = read_inputs(baseline, baseline / "config.yaml", parent)
-    for index, (case, changes) in enumerate(sorted(plan.items())):
+    task_indices = {}
+    for row in (batch / "cases.tsv").read_text().splitlines():
+        case, case_parent, index = row.split("\t")
+        if case_parent == parent:
+            task_indices[case] = int(index)
+    if set(task_indices) != set(plan):
+        raise ValueError(f"The task list and sensitivity plan disagree for {parent}.")
+    for case, changes in plan.items():
+        index = task_indices[case]
         dataset = batch / "inputs" / parent
         inputs, plugins_loaded = read_inputs(
             dataset, batch / "config" / f"{case}.yaml", parent, index, case
@@ -92,6 +101,11 @@ def verify(batch, parent):
                 actual = inputs[element][field]
                 rule = changes.get(element, {}).get(field, {})
                 expected = expected_value(dataset, element, field, reference, rule)
+                loss = changes.get("electrochemical_oae", {}).get(
+                    "discharge_loss_fraction"
+                )
+                if loss is not None and field == "carbon_intensity_technology":
+                    expected = reference * (1 - loss)
                 if field == "capacity_limit" and "mineralisation_first_year" in changes:
                     first = changes["mineralisation_first_year"]
                     years = reference.index.get_level_values("year")
