@@ -139,7 +139,7 @@ def prepare(output):
         },
     )
     shutil.copyfile(PLAN, output / PLAN.name)
-    for filename in ("run.sbatch", "submit.sh"):
+    for filename in ("run.sbatch", "submit.sh", "euler.env.example"):
         shutil.copyfile(Path(__file__).with_name(filename), output / filename)
     with (output / "inputs.sha256").open("w") as stream:
         for path in sorted(output.rglob("*")):

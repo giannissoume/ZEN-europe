@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-#SBATCH --account=es_rre
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16

@@ -49,10 +49,16 @@ for parent in S1 S3 S4 S5; do
 done
 ```
 
-The output directory must be new. Once all checks pass, the staged
-`submit.sh` uploads the batch and submits all twelve tasks in one Slurm
-array. The runner uses `cases.tsv` to select the parent dataset, paired solver
-configuration and `--job_index` for each task. It reuses the verified Euler
+The output directory must be new. Set your Euler login, Slurm account and
+verified solver batch in a local `euler.env` beside the staged `submit.sh`.
+Copy `euler.env.example` for the variable names, or export the three variables
+before running the launcher. The solver batch name is relative to
+`~/zen-runs/` on Euler. The local settings file is excluded from the transfer.
+
+Once all checks pass, the staged `submit.sh` uploads the batch and submits
+all twelve tasks in one Slurm array. The runner uses `cases.tsv` to select
+the parent dataset, paired solver configuration and `--job_index` for each
+task. It reuses the verified Euler
 solver environment and allocates 16 CPUs and 320 GB per task. Each task
 writes to its own result directory and checks the saved variables, parameters
 and duals before reporting success.
