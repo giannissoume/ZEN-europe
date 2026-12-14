@@ -1,0 +1,42 @@
+# Each entry starts from its unmodified report parent.
+# The preparation script writes the overlays into the parent's scenarios.yaml.
+S1:
+  S1_coal_093:
+    biochar_to_hard_coal:
+      conversion_factor: {default_op: 1.075268817204301}
+  S1_coal_080:
+    biochar_to_hard_coal:
+      conversion_factor: {default_op: 1.25}
+S3:
+  S3_weathering_2x:
+    erw_rate_multiplier: 2
+  S3_weathering_4x:
+    erw_rate_multiplier: 4
+  S3_grinding_cost_low:
+    basalt_grinding:
+      capex_specific_conversion: {default_op: 0.5}
+      opex_specific_fixed: {default_op: 0.5}
+S4:
+  S4_diffusion_low:
+    lime_production_ccs:
+      max_diffusion_rate: {value: 0.065}
+  S4_eligible_area_half:
+    lime_ocean_application:
+      capacity_limit: {file_op: 0.5}
+  S4_kiln_cost_high:
+    lime_production_ccs:
+      capex_specific_conversion: {default_op: 1.5}
+      opex_specific_fixed: {default_op: 1.5}
+S5:
+  S5_diffusion_low:
+    seawater_mineralization:
+      max_diffusion_rate: {value: 0.065}
+  S5_olivine_price_high:
+    olivine:
+      price_import: {value: 44}
+  S5_plant_cost_high:
+    seawater_mineralization:
+      capex_specific_conversion: {default_op: 1.5}
+      opex_specific_fixed: {default_op: 1.5}
+  S5_start_2038:
+    mineralisation_first_year: 2038

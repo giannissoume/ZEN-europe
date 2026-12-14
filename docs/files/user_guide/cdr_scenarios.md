@@ -24,6 +24,39 @@ variant definitions preserved in `tests/fixtures/legacy/`. The legacy
 configuration automatically loads its sibling models file. Consult the
 generated element `sources.md` for assumptions, derivations and source notes.
 
+## Report sensitivity batch
+
+`data/cdr_sensitivities.yaml` records the first batch of twelve cases. Each
+case varies one input assumption or one linked cost package relative to its
+report parent. The preparation script stages copies of the checksum-verified
+parent datasets from the semester project’s `euler-runs-report/` directory.
+It writes solver overlays to `scenarios.yaml` in each staged dataset and
+records their zero-based ZEN-garden indices in `cases.tsv`.
+
+The S3 weathering variants select separate paired solver configurations
+because the annual uptake fraction belongs to the ERW plugin configuration.
+The annual fraction is `1 − (1 − reference_fraction)^multiplier`. The eventual
+uptake per tonne and first-year lag are unchanged. The S5 start-year case
+replaces only the capacity-limit series of `seawater_mineralization`, applying
+the same coastal mask from 2038.
+
+From the semester project root, use the ZEN-garden Python environment:
+
+```bash
+python ZEN-europe/scripts/cdr_sensitivities/prepare.py euler-runs-report/sensitivities-50x2
+for parent in S1 S3 S4 S5; do
+  python ZEN-europe/scripts/cdr_sensitivities/verify.py euler-runs-report/sensitivities-50x2 "$parent"
+done
+```
+
+The output directory must be new. Once all checks pass, the staged
+`submit.sh` uploads the batch and submits all twelve tasks in one Slurm
+array. The runner uses `cases.tsv` to select the parent dataset, paired solver
+configuration and `--job_index` for each task. It reuses the verified Euler
+solver environment and allocates 16 CPUs and 320 GB per task. Each task
+writes to its own result directory and checks the saved variables, parameters
+and duals before reporting success.
+
 ## Defaults for new OAE variants
 
 For new variants that use the defaults, both OAE pathways are first eligible
