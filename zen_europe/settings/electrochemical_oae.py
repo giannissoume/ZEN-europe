@@ -1,9 +1,15 @@
 """Assumptions for the optional in-plant seawater mineralization pathway."""
 
-from typing import ClassVar, Literal
+from pathlib import Path
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from pydantic import Field
 from zen_creator.utils.settings import SettingsCategory
+
+if TYPE_CHECKING:
+    from zen_creator.utils.config import Config
+
+OLIVINE_CAP_PLUGIN = "zen_europe_olivine_cap"
 
 
 class ElectrochemicalOaeSettings(SettingsCategory):
@@ -52,8 +58,7 @@ class ElectrochemicalOaeSettings(SettingsCategory):
         default=20,
         gt=0,
         description=(
-            "Scenario assumption for seawater-mineralization plant lifetime in "
-            "years."
+            "Scenario assumption for seawater-mineralization plant lifetime in years."
         ),
     )
     assumed_cost_year: int = Field(
@@ -75,3 +80,33 @@ class ElectrochemicalOaeSettings(SettingsCategory):
             "measured site value or an Isometric protocol default."
         ),
     )
+    use_olivine_cap: bool = Field(
+        default=False,
+        description="Enable a shared annual olivine ceiling for mineralization.",
+    )
+    olivine_cap_mt_per_year: float | None = Field(
+        default=None,
+        ge=0,
+        allow_inf_nan=False,
+        description="Override the historical commercial olivine benchmark in Mt/year.",
+    )
+
+    def olivine_cap_config(self, source_path: Path) -> dict:
+        """Resolve the plugin configuration for generation and batch preparation."""
+        from zen_europe.datasets.dataset_collections import (
+            electrochemical_oae_parameters,
+        )
+
+        collection = electrochemical_oae_parameters.ElectrochemicalOaeParameters
+        return collection(source_path).get_olivine_cap_config(
+            self.olivine_cap_mt_per_year
+        )
+
+    def apply(self, config: "Config") -> None:
+        """Keep ordinary configurations uncapped and pass the cap when enabled."""
+        super().apply(config)
+        if OLIVINE_CAP_PLUGIN in config.plugins:
+            raise ValueError("Configure the cap through electrochemical_oae settings.")
+        if self.use_olivine_cap:
+            cap = self.olivine_cap_config(config.source_path)
+            config.plugins[OLIVINE_CAP_PLUGIN] = cap

@@ -411,3 +411,24 @@ in `flow_conversion_input`. The historical pre-bridge input uses
 `time_steps_operation_duration` from `parameters.nc`, then sum over steps
 and nodes. Convert the saved unit to tonnes. For the immediate control,
 multiply annual tonnes by 0.8908906882591094 to get annual ocean uptake.
+
+## Shared olivine cap
+
+Set `settings.electrochemical_oae.use_olivine_cap: true` to activate the
+shared cap. Without an override, ZEN-Europe reads **8.4 Mt/year** from the
+commercial olivine benchmark dataset (estimated 2017 world production,
+including olivine-bearing rock, [De Marco et al.](https://doi.org/10.1088/1748-9326/ad4efb)).
+Set `olivine_cap_mt_per_year` in the same settings category for an explicit
+ceiling. Ordinary runs leave the switch disabled.
+
+The generated solver config records the resolved ceiling in tonnes per year
+and its basis. Install the plugin wheel that provides
+`zen_europe_olivine_cap`. It adds one limit per representative operating
+year to the total olivine consumed by seawater mineralization across all
+nodes, weighting each operating step by its duration. The cap applies to
+throughput and does not change the plant coefficients or rollout. In the
+report run, the RHS uses kilotonnes per year. The exported dual
+`constraint_olivine_use_annual` is the discounted objective derivative
+with respect to that RHS, so divide by 1,000 to convert the denominator
+to tonnes. A binding upper limit normally has a nonpositive dual in
+the cost minimization.

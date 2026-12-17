@@ -18,6 +18,7 @@ from .elements.transport_technologies import PowerLine  # noqa: F401
 from .global_scenarios import define_global_scenarios
 from .settings.basalt_erw import DELAYED_ERW_PLUGIN
 from .settings.cache import set_active_cache_settings
+from .settings.electrochemical_oae import OLIVINE_CAP_PLUGIN
 from .settings.liming_oae import DELAYED_LIMING_PLUGIN
 
 # the data folder of the repository, which holds the configuration, the models
@@ -28,32 +29,33 @@ DEFAULT_OUTPUT_PATH = Path("data") / "created_models"
 
 
 class ZenEuropeModel(Model):
-    """Write a dataset-specific solver config for delayed uptake."""
+    """Keep activated solver plugins paired with their generated dataset."""
 
     @property
-    def _uses_delayed_uptake(self) -> bool:
+    def _uses_dataset_plugins(self) -> bool:
         return bool(
-            {DELAYED_ERW_PLUGIN, DELAYED_LIMING_PLUGIN} & self.config.plugins.keys()
+            {DELAYED_ERW_PLUGIN, DELAYED_LIMING_PLUGIN, OLIVINE_CAP_PLUGIN}
+            & self.config.plugins.keys()
         )
 
     def _check_generation_config_location(self) -> None:
         source = self.config.loaded_from
         if source is not None and source.is_relative_to(self.output_path.resolve()):
             raise ValueError(
-                f"Writing the delayed dataset to {self.output_path} would replace "
+                f"Writing the dataset to {self.output_path} would replace "
                 f"its generation configuration at {source}. "
                 "Choose another output folder."
             )
 
     def write(self) -> None:
-        """Protect the generation config before replacing a delayed dataset."""
-        if self._uses_delayed_uptake:
+        """Protect the generation config before replacing a paired dataset."""
+        if self._uses_dataset_plugins:
             self._check_generation_config_location()
         super().write()
 
     def write_config_file(self) -> None:
-        """Keep the paired config beside the delayed inputs, including under --all."""
-        if not self._uses_delayed_uptake:
+        """Keep the paired config beside the inputs, including under --all."""
+        if not self._uses_dataset_plugins:
             super().write_config_file()
             return
 
@@ -123,6 +125,11 @@ def create_model(
             )
         if model.config.system.use_rolling_horizon:
             raise ValueError("Delayed liming requires a solve with the full horizon.")
+    if (
+        model_settings.electrochemical_oae.use_olivine_cap
+        and "seawater_mineralization" not in model.conversion_technologies
+    ):
+        raise ValueError("The olivine cap requires seawater_mineralization.")
     set_active_cache_settings(model.settings.cache)
     model.output_folder = Path(resolved_output_folder)
     model.name = name

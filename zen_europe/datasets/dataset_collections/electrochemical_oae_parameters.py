@@ -18,6 +18,9 @@ from zen_europe.datasets.datasets.financial.ECB import ECBDollar2Euro, ECBInflat
 from zen_europe.datasets.datasets.technology.chen_seawater_mineralization import (
     ChenSeawaterMineralization,
 )
+from zen_europe.datasets.datasets.technology.commercial_olivine_production import (
+    CommercialOlivineProduction,
+)
 from zen_europe.utils.constants import Constants
 
 
@@ -35,6 +38,20 @@ class ElectrochemicalOaeParameters(DatasetCollection):
 
     def _value(self, parameter: str) -> float:
         return self.data["plant"].get_value(parameter)
+
+    def get_olivine_cap_config(self, override_mt_per_year: float | None) -> dict:
+        """Resolve the optional shared annual cap and preserve its provenance."""
+        if override_mt_per_year is not None:
+            return {
+                "cap_t_per_year": override_mt_per_year * 1e6,
+                "basis": "scenario_override",
+            }
+        source = CommercialOlivineProduction(self.source_path)
+        return {
+            "cap_t_per_year": float(source.data.item()) * 1e6,
+            "basis": "global_commercial_olivine_2017",
+            "source_doi": source.metadata.doi,
+        }
 
     def _dollar_factor(self, settings: Settings) -> float:
         year = settings.electrochemical_oae.assumed_cost_year
