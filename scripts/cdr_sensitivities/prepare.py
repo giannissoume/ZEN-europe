@@ -57,7 +57,10 @@ def copy_parent(parent, output):
 
 def discharge_loss_overlay(name, settings, reference):
     """Evaluate S5 with the generator's discharge-loss setting."""
-    from zen_europe.model_creator import create_model
+    from zen_creator.utils.settings import ModelSet, Settings
+
+    from zen_europe.datasets.dataset_collections import electrochemical_oae_parameters
+    from zen_europe.model_creator import ZenEuropeModel
 
     source_config = REPORT / PARENTS["S5"] / "config"
     models = load_yaml(source_config / "models.yaml")
@@ -71,11 +74,14 @@ def discharge_loss_overlay(name, settings, reference):
         location = Path(directory)
         write_yaml(location / "models.yaml", models)
         write_yaml(location / "zen_europe_config.yaml", generation)
-        model = create_model(
-            config=location / "zen_europe_config.yaml", model_name=name, write=False
+        config_path = location / "zen_europe_config.yaml"
+        patch = ModelSet.load_from_yaml(location / "models.yaml").settings_patch(name)
+        model = ZenEuropeModel.from_config(
+            config_path, settings=Settings.load_from_yaml(config_path, patch=patch)
         )
         technology = model.conversion_technologies[MINERALISATION]
-        attribute = technology.carbon_intensity_technology
+        collection = electrochemical_oae_parameters.ElectrochemicalOaeParameters
+        attribute = collection(model.source_path).get_carbon_intensity(technology)
         expected = reference["default_value"] * (
             1 - settings["discharge_loss_fraction"]
         )
@@ -92,37 +98,58 @@ def discharge_loss_overlay(name, settings, reference):
         return attribute.default_value
 
 
+def delay_capacity(folder, scenario, technology, first_year):
+    """Zero the archived capacity limits before the new first build year."""
+    location = folder / CONVERSIONS / technology
+    with (location / "capacity_limit.csv").open(newline="") as stream:
+        reader = csv.DictReader(stream)
+        rows = list(reader)
+        fields = reader.fieldnames
+    for row in rows:
+        if int(row["year"]) < first_year:
+            row["capacity_limit"] = "0.0"
+    basename = f"capacity_limit_{scenario}"
+    with (location / f"{basename}.csv").open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+    return {"file": basename}
+
+
 def apply_scenario(folder, name, changes, config):
     """Write scenario-specific files and convert settings to solver overlays."""
     if "erw_rate_multiplier" in changes:
         multiplier = changes.pop("erw_rate_multiplier")
         plugin = config["plugins"][ERW_PLUGIN]
         plugin["annual_fraction"] = 1 - (1 - plugin["annual_fraction"]) ** multiplier
-    if "mineralisation_first_year" in changes:
-        year = changes.pop("mineralisation_first_year")
-        technology = "seawater_mineralization"
-        location = folder / CONVERSIONS / technology
-        with (location / "capacity_limit.csv").open(newline="") as stream:
-            rows = list(csv.DictReader(stream))
-        for row in rows:
-            if int(row["year"]) < year:
-                row["capacity_limit"] = "0.0"
-        basename = f"capacity_limit_{name}"
-        fields = ["node", "year", "capacity_limit"]
-        with (location / f"{basename}.csv").open("w", newline="") as stream:
-            writer = csv.DictWriter(stream, fieldnames=fields)
-            writer.writeheader()
-            writer.writerows(rows)
-        changes[technology] = {"capacity_limit": {"file": basename}}
+    for key, technologies in (
+        ("mineralisation_first_year", (MINERALISATION,)),
+        ("liming_first_year", ("lime_production_ccs", "lime_ocean_application")),
+    ):
+        if key in changes:
+            year = changes.pop(key)
+            for technology in technologies:
+                overlay = delay_capacity(folder, name, technology, year)
+                changes.setdefault(technology, {})["capacity_limit"] = overlay
     if "electrochemical_oae" in changes:
-        attributes = load_yaml(
-            folder / CONVERSIONS / MINERALISATION / "attributes.yaml"
+        from zen_europe.settings.electrochemical_oae import (
+            OLIVINE_CAP_PLUGIN,
+            ElectrochemicalOaeSettings,
         )
+
         settings = changes.pop("electrochemical_oae")
-        value = discharge_loss_overlay(
-            name, settings, attributes["carbon_intensity_technology"]
-        )
-        changes[MINERALISATION] = {"carbon_intensity_technology": {"value": value}}
+        options = ElectrochemicalOaeSettings.model_validate(settings)
+        if options.use_olivine_cap:
+            config["plugins"][OLIVINE_CAP_PLUGIN] = options.olivine_cap_config(
+                REPO / "data" / "raw_data"
+            )
+        if "discharge_loss_fraction" in settings:
+            source = folder / CONVERSIONS / MINERALISATION / "attributes.yaml"
+            reference = load_yaml(source)["carbon_intensity_technology"]
+            value = discharge_loss_overlay(name, settings, reference)
+            changes.setdefault(MINERALISATION, {})["carbon_intensity_technology"] = {
+                "value": value
+            }
 
     for element, parameters in changes.items():
         kind = Path("set_carriers") if element == "olivine" else CONVERSIONS
@@ -145,11 +172,20 @@ def apply_scenario(folder, name, changes, config):
             write_yaml(location / f"attributes_{name}.yaml", replacements)
 
 
-def prepare(output, plan_path=PLAN):
+def prepare(output, plan_path=PLAN, plugin_wheel=None, plugin_revision=None):
     """Create a new batch folder without modifying the archived parent datasets."""
     output.mkdir(parents=True)
     (output / "config").mkdir()
     plan = load_yaml(plan_path)
+    capped_cases = any(
+        changes.get("electrochemical_oae", {}).get("use_olivine_cap")
+        for scenarios in plan.values()
+        for changes in scenarios.values()
+    )
+    if capped_cases and (plugin_wheel is None or plugin_revision is None):
+        raise ValueError(
+            "Capped cases require the tested plugin wheel and its revision."
+        )
     tasks = []
     provenance = {}
     for parent, scenarios in plan.items():
@@ -186,12 +222,25 @@ def prepare(output, plan_path=PLAN):
     with (output / "cases.tsv").open("w") as stream:
         for name, parent, index in tasks:
             print(name, parent, index, sep="\t", file=stream)
+    plugin_record = {}
+    if plugin_wheel is not None:
+        wheel_dir = output / "wheels"
+        wheel_dir.mkdir()
+        shutil.copyfile(plugin_wheel, wheel_dir / plugin_wheel.name)
+        plugin_record = {
+            "plugin_wheel": {
+                "filename": plugin_wheel.name,
+                "sha256": digest(plugin_wheel),
+                "revision": plugin_revision,
+            }
+        }
     write_yaml(
         output / "provenance.yaml",
         {
             "parents": provenance,
             "sensitivity_plan_sha256": digest(plan_path),
             "preparation_script_sha256": digest(Path(__file__).resolve()),
+            **plugin_record,
         },
     )
     shutil.copyfile(plan_path, output / PLAN.name)
@@ -207,5 +256,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--plan", type=Path, default=PLAN)
+    parser.add_argument("--plugin-wheel", type=Path)
+    parser.add_argument("--plugin-revision")
     args = parser.parse_args()
-    prepare(args.output.resolve(), args.plan)
+    prepare(args.output.resolve(), args.plan, args.plugin_wheel, args.plugin_revision)

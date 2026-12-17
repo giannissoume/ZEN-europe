@@ -14,27 +14,50 @@ if [[ ! "$EULER_TARGET" =~ ^[[:alnum:]][[:alnum:]_.-]*@[[:alnum:]][[:alnum:].-]*
   printf 'Invalid Euler target, account or solver batch. See euler.env.example.\n' >&2
   exit 2
 fi
-remote_batch="cdr-sensitivity-50x2-$(date +%Y%m%d-%H%M%S)"
 shasum -a 256 -c inputs.sha256 --quiet
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 archive="$stage/inputs.tar.gz"
-COPYFILE_DISABLE=1 tar -czf "$archive" inputs config cases.tsv provenance.yaml \
-  cdr_sensitivities.yaml run.sbatch inputs.sha256 submit.sh euler.env.example
-ssh "$EULER_TARGET" "mkdir -p ~/zen-runs && mkdir ~/zen-runs/$remote_batch"
+files=(inputs config cases.tsv provenance.yaml cdr_sensitivities.yaml run.sbatch
+       inputs.sha256 submit.sh euler.env.example)
+if [[ -d wheels ]]; then
+  files+=(wheels)
+fi
+COPYFILE_DISABLE=1 tar -czf "$archive" "${files[@]}"
+remote_batch=$(ssh "$EULER_TARGET" \
+  'mktemp -d "${SCRATCH:?Euler scratch is unavailable}/cdr-sensitivity-50x2.XXXXXX"')
+if [[ ! "$remote_batch" =~ ^/[[:alnum:]_./-]+/cdr-sensitivity-50x2\.[[:alnum:]]+$ ]]; then
+  printf 'Unexpected Euler scratch path: %s\n' "$remote_batch" >&2
+  exit 2
+fi
 printf '%s\n' "$remote_batch" > latest-euler-batch.txt
-scp "$archive" "$EULER_TARGET:zen-runs/$remote_batch/"
+scp "$archive" "$EULER_TARGET:$remote_batch/"
 ssh "$EULER_TARGET" "bash -ls -- $EULER_SOLVER_BATCH $remote_batch $EULER_ACCOUNT" <<'EULER'
 set -euo pipefail
 verified="$HOME/zen-runs/$1"
-cd "$HOME/zen-runs/$2"
+cd "$2"
 account=$3
 tar -xzf inputs.tar.gz
 sha256sum -c --quiet inputs.sha256
 (cd "$verified" && sha256sum -c --quiet wheel.sha256)
 test -x "$verified/solver/bin/python"
-ln -s "$verified/solver" solver
-cp "$verified/installed-packages.txt" "$verified/wheel.sha256" .
+if [[ -d wheels ]]; then
+  module load stack/2025-06 gcc/12.2.0 python/3.13.0 gurobi/13.0.0
+  unset PYTHONPATH PYTHONHOME
+  export PYTHONNOUSERSITE=1
+  mkdir solver
+  cp -a "$verified/solver/." solver/
+  solver/bin/python -c 'from pathlib import Path; import sys; assert Path(sys.prefix).resolve() == Path("solver").resolve()'
+  wheels=(wheels/*.whl)
+  test "${#wheels[@]}" -eq 1
+  solver/bin/python -m pip install --no-deps --force-reinstall "${wheels[0]}"
+  solver/bin/python -m pip check
+  solver/bin/python -m pip freeze > installed-packages.txt
+  sha256sum "${wheels[0]}" > wheel.sha256
+else
+  ln -s "$verified/solver" solver
+  cp "$verified/installed-packages.txt" "$verified/wheel.sha256" .
+fi
 count=$(wc -l < cases.tsv)
 test "$count" -gt 0
 sbatch --test-only --account="$account" --job-name=cdr-sensitivity run.sbatch

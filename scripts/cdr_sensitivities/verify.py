@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import yaml
-from prepare import CONVERSIONS, ERW_PLUGIN, PARENTS, REPORT
+from prepare import CONVERSIONS, ERW_PLUGIN, PARENTS, REPO, REPORT
 from zen_garden.config import Config
 from zen_garden.input.scenario_utils import ScenarioUtils
 from zen_garden.model.schema import ModelSchema
@@ -17,9 +17,13 @@ from zen_garden.workflow.optimization_workflow import OptimizationWorkflow
 
 CHECKS = {
     "S1": {"biochar_to_hard_coal": ["conversion_factor"]},
-    "S3": {"basalt_grinding": ["capex_specific_conversion", "opex_specific_fixed"]},
+    "S3": {
+        "basalt_grinding": ["capex_specific_conversion", "opex_specific_fixed"],
+        "basalt_application": ["capacity_limit"],
+    },
     "S4": {
         "lime_production_ccs": [
+            "capacity_limit",
             "max_diffusion_rate",
             "capex_specific_conversion",
             "opex_specific_fixed",
@@ -28,6 +32,7 @@ CHECKS = {
     },
     "S5": {
         "seawater_mineralization": [
+            "conversion_factor",
             "carbon_intensity_technology",
             "max_diffusion_rate",
             "capacity_limit",
@@ -76,6 +81,7 @@ def verify(batch, parent):
     plan = yaml.safe_load((batch / "cdr_sensitivities.yaml").read_text())[parent]
     baseline = REPORT / PARENTS[parent] / "inputs" / parent
     base, plugins = read_inputs(baseline, baseline / "config.yaml", parent)
+    system = yaml.safe_load((baseline / "system.yaml").read_text())
     task_indices = {}
     for row in (batch / "cases.tsv").read_text().splitlines():
         case, case_parent, index = row.split("\t")
@@ -94,6 +100,27 @@ def verify(batch, parent):
         if multiplier:
             curve = expected_plugins[ERW_PLUGIN]
             curve["annual_fraction"] = 1 - (1 - curve["annual_fraction"]) ** multiplier
+        electrochemical = changes.get("electrochemical_oae", {})
+        if electrochemical.get("use_olivine_cap"):
+            override = electrochemical.get("olivine_cap_mt_per_year")
+            if override is None:
+                benchmark = pd.read_csv(
+                    REPO
+                    / "data/raw_data/03-technology/electrochemical_oae"
+                    / "commercial_olivine_production.csv"
+                )["commercial_olivine_mt_per_year"].item()
+                cap = {
+                    "cap_t_per_year": benchmark * 1e6,
+                    "basis": "global_commercial_olivine_2017",
+                    "source_doi": "10.1088/1748-9326/ad4efb",
+                }
+            else:
+                cap = {
+                    "cap_t_per_year": override * 1e6,
+                    "basis": "scenario_override",
+                    "source_doi": None,
+                }
+            expected_plugins["zen_europe_olivine_cap"] = cap
         if plugins_loaded != expected_plugins:
             raise ValueError(f"Unexpected plugin configuration for {case}.")
         for element, fields in base.items():
@@ -101,16 +128,22 @@ def verify(batch, parent):
                 actual = inputs[element][field]
                 rule = changes.get(element, {}).get(field, {})
                 expected = expected_value(dataset, element, field, reference, rule)
-                loss = changes.get("electrochemical_oae", {}).get(
-                    "discharge_loss_fraction"
-                )
+                loss = electrochemical.get("discharge_loss_fraction")
                 if loss is not None and field == "carbon_intensity_technology":
                     expected = reference * (1 - loss)
-                if field == "capacity_limit" and "mineralisation_first_year" in changes:
-                    first = changes["mineralisation_first_year"]
+                start_setting = {
+                    "seawater_mineralization": "mineralisation_first_year",
+                    "lime_production_ccs": "liming_first_year",
+                    "lime_ocean_application": "liming_first_year",
+                }.get(element)
+                if field == "capacity_limit" and start_setting in changes:
+                    first = changes[start_setting]
                     years = reference.index.get_level_values("year")
-                    if years.max() < 2026:
-                        years = 2026 + 2 * years
+                    if years.max() < system["reference_year"]:
+                        years = (
+                            system["reference_year"]
+                            + system["interval_between_years"] * years
+                        )
                     expected = reference.where(years >= first, 0)
                 if isinstance(expected, pd.Series):
                     if not actual.index.equals(expected.index):

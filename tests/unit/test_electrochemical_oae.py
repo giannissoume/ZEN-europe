@@ -180,6 +180,8 @@ def test_28_node_capacity_and_existing_hydrogen_references():
         "plant_lifetime_years": 20,
         "assumed_cost_year": 2025,
         "discharge_loss_fraction": 0,
+        "use_olivine_cap": False,
+        "olivine_cap_mt_per_year": None,
     }
     assert set(ElectrochemicalOaeSector.required_sectors) == {
         "electricity",

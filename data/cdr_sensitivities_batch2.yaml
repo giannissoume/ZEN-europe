@@ -1,0 +1,29 @@
+# Use the immutable report inputs as parents for all eight cases.
+S3:
+  S3_weathering_3x:
+    erw_rate_multiplier: 3
+  S3_weathering_4x_area_half:
+    erw_rate_multiplier: 4
+    basalt_application:
+      capacity_limit: {file_op: 0.5}
+S4:
+  S4_start_2038:
+    liming_first_year: 2038
+  S4_eligible_area_quarter:
+    lime_ocean_application:
+      capacity_limit: {file_op: 0.25}
+S5:
+  S5_olivine_cap_8_4:
+    electrochemical_oae:
+      use_olivine_cap: true
+  S5_olivine_cap_30:
+    electrochemical_oae:
+      use_olivine_cap: true
+      olivine_cap_mt_per_year: 30
+  S5_olivine_cap_60:
+    electrochemical_oae:
+      use_olivine_cap: true
+      olivine_cap_mt_per_year: 60
+  S5_credit_loss_100:
+    electrochemical_oae:
+      discharge_loss_fraction: 1.0
