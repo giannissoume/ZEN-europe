@@ -83,6 +83,45 @@ python ZEN-europe/scripts/cdr_sensitivities/verify.py \
 The launcher submits only the listed follow-up task. Configure its local
 `euler.env` as for the first batch.
 
+### Second report sensitivity batch
+
+`data/cdr_sensitivities_batch2.yaml` defines eight cases against the
+checksum-verified report parents.
+
+| Parent | Cases |
+| --- | --- |
+| S3 | 3× weathering at the reference eligible arable area, and 4× weathering with 50% eligible area. Both retain the reference application rate per hectare. |
+| S4 | First availability in 2038 for both lime production and ocean application, and 25% of the reference eligible marine area in a separate case. |
+| S5 | Independent shared olivine caps of 8.4, 30 and 60 Mt/year, plus a separate case with zero credited removal and uncapped feedstock. |
+
+The 8.4 Mt/year case uses the historical **global** commercial production
+estimate as a scale benchmark for European plant throughput. The 30 and
+60 Mt/year cases use exploratory ceilings. All capped cases retain the
+reference removal coefficient.
+
+To recreate the batch, set `PLUGIN_WHEEL` to the tested wheel that includes
+the shared cap and `PLUGIN_REVISION` to its source commit. The preparation
+script records the revision and wheel checksum in `provenance.yaml`.
+
+```bash
+# Prepare in the ZEN-Europe environment from the semester project root.
+python ZEN-europe/scripts/cdr_sensitivities/prepare.py \
+  euler-runs-report/second-batch-50x2 \
+  --plan ZEN-europe/data/cdr_sensitivities_batch2.yaml \
+  --plugin-wheel "$PLUGIN_WHEEL" --plugin-revision "$PLUGIN_REVISION"
+
+# Verify in a ZEN-garden environment with that wheel installed.
+for parent in S3 S4 S5; do
+  python ZEN-europe/scripts/cdr_sensitivities/verify.py \
+    euler-runs-report/second-batch-50x2 "$parent"
+done
+```
+
+The output directory must be new. The staged launcher uses Euler scratch
+and installs the supplied wheel into a copy of the verified solver
+environment. The runner checks the exported cap dual and annual European
+olivine consumption for the capped cases.
+
 ## Defaults for new OAE variants
 
 For new variants that use the defaults, both OAE pathways are first eligible
