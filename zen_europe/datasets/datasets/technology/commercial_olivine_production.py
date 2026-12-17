@@ -24,7 +24,8 @@ class CommercialOlivineProduction(Dataset[pd.Series]):
             doi="10.1088/1748-9326/ad4efb",
             note=(
                 "Worldwide commercial production in 2017, including olivine-bearing "
-                "rock. Historical scale benchmark for the optional S5 sensitivity."
+                "rock. Historical scale benchmark for the optional shared olivine-cap "
+                "sensitivity."
             ),
         )
 
