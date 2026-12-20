@@ -11,7 +11,7 @@ set -euo pipefail
 cd "$SLURM_SUBMIT_DIR"
 module load stack/2025-06 gcc/12.2.0 python/3.13.0 gurobi/13.0.0
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
-unset PYTHONPATH
+unset PYTHONPATH PYTHONHOME
 export PYTHONNOUSERSITE=1
 
 line=$((SLURM_ARRAY_TASK_ID + 1))
@@ -19,6 +19,8 @@ IFS=$'\t' read -r case_id parent scenario_index < <(sed -n "${line}p" cases.tsv)
 dataset="$PWD/inputs/$parent"
 result="$PWD/results/$case_id/$SLURM_JOB_ID"
 mkdir -p "$result"
+mkdir -p "$result/tmp"
+export TMPDIR="$result/tmp"
 cp "config/$case_id.yaml" "$result/config.yaml"
 printf '%s\t%s\t%s\n' "$case_id" "$parent" "$scenario_index" > "$result/case.tsv"
 solver/bin/python -m zen_garden --config "$result/config.yaml" --dataset "$dataset" \
@@ -54,8 +56,8 @@ for kind in ("variables", "parameters", "duals"):
         if kind == "duals":
             key = "constraint_olivine_use_annual"
             if cap is not None:
-                array = data[key].load()
-                if array.dims != ("set_years",) or array.size != 13 or not np.isfinite(array).all():
+                cap_duals = data[key].load()
+                if cap_duals.dims != ("set_years",) or cap_duals.size != 13 or np.isinf(cap_duals).any():
                     raise ValueError(f"Unexpected {key} in {case}")
             elif key in data:
                 raise ValueError(f"Unexpected olivine cap in {case}")
@@ -71,15 +73,28 @@ if cap is not None:
         flow = variables.flow_conversion_input.sel(
             set_conversion_technologies=tech, set_input_carriers="olivine"
         )
-        tonnes = [
+        power = {"set_technologies": tech, "set_capacity_types": "power"}
+        capacity_limit = parameters.capacity_limit.sel(power)
+        capacity = variables.capacity.sel(power)
+        unavailable = (
+            (capacity_limit.max("set_location") == 0)
+            & (capacity.fillna(0) == 0).all("set_location")
+        )
+        cap_duals, unavailable = xr.align(cap_duals, unavailable, join="exact")
+        steps_by_year = [periods[str(year)] for year in cap_duals.set_years.values]
+        tonnes = np.array([
             1000 * (flow.sel(set_time_steps_operation=steps)
                     * parameters.time_steps_operation_duration.sel(set_time_steps_operation=steps))
             .sum().item()
-            for steps in periods.values()
-        ]
+            for steps in steps_by_year
+        ])
     limit = cap["cap_t_per_year"]
-    if len(tonnes) != 13 or not np.isfinite(tonnes).all() or max(tonnes) > limit + 1:
+    if len(periods) != 13 or not np.isfinite(tonnes).all() or max(tonnes) > limit + 1:
         raise ValueError(f"Unexpected annual olivine consumption in {case}: {tonnes}")
+    # The LP omits cap rows for years with no operating variables.
+    allowed_missing = unavailable.values & (np.abs(tonnes) <= 1)
+    if (np.isnan(cap_duals.values) & ~allowed_missing).any():
+        raise ValueError(f"Missing olivine cap dual in a year with available capacity or use in {case}")
     print(f"{case}: maximum annual olivine consumption {max(tonnes):.3f} t, cap {limit:g} t")
 print(f"{case}: verified result exports")
 PY
