@@ -28,14 +28,14 @@ inputs, priced service imports and a synthetic storage outlet. The cases
 check the 2030 parent, the 2034 comparison, four- and two-year diffusion,
 a delayed first build, the shared allowance and the inland limit.
 Kiln additions are measured in t limestone/h and application in t hydrate/h.
-Two counterfactual cases add a mock 1:1 limestone input to either downstream
-step and make it the reference to expose the capacity leak. In the actual
+A counterfactual case adds a mock 1:1 limestone input to marine application
+and makes it the reference to expose the capacity leak. In the actual
 configuration, 200 t/h of idle downstream capacity contributes nothing to the
 kiln's allowance. Saved outputs check the actual idle flow and
 subsequent kiln addition, as well as costs and the emissions balance.
 
-The semester-project [shared-limestone check](../../../../reviews/shared_limestone/README.md)
-separately exercises cement's contribution and the zero/two-kiln sensitivity at 13%.
+The historical semester-project [shared-limestone check](../../../../reviews/shared_limestone/README.md)
+exercises cement's contribution and the zero/two-kiln sensitivity at 13% on the earlier model.
 
 ## Delayed ocean uptake
 
@@ -45,6 +45,6 @@ Use the liming smoke command in the
 The cases verify elapsed-year uptake with unequal operating-step durations,
 four- and two-year investment grids, the shortened final block, uptake after
 spreading stops, zero spreading, and first spreading in the final year.
-The fixture checks kiln emissions, capture, storage, the historical hydrate
+The fixture checks kiln emissions, capture, storage, the direct hydrated lime
 carrier, and both delayed uptake entry points in the same annual and
 cumulative emissions balances.

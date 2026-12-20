@@ -7,15 +7,12 @@ import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-LEGACY_DATA = DATA_PATH.parent / "tests" / "fixtures" / "legacy"
-
 HOURS = 8760
 TONNES = 1000
 NODES = ("DE", "FR")
 APP = "lime_ocean_application"
 KILN = "lime_production_ccs"
 ERW = "basalt_application"
-MARINE_HYDRATE = "hydrated_lime_for_application"
 LIMING_OUTPUT = "liming_oae_uptake_annual"
 ERW_OUTPUT = "basalt_removal_annual"
 GROSS = 0.8908906882591094
@@ -34,7 +31,6 @@ class Case:
     liming_delay: bool = True
     erw_delay: bool = False
     lime_years: tuple[int, ...] = FIRST_YEARS
-    legacy_carrier: bool = False
 
 
 CASES = (
@@ -46,7 +42,6 @@ CASES = (
     Case("both_two", interval=2, erw_delay=True),
     Case("liming_zero", lime_years=()),
     Case("liming_final_year", lime_years=(2050,)),
-    Case("historical_hydrate", legacy_carrier=True),
 )
 
 
@@ -55,9 +50,7 @@ def build_case(case, fixture):
     import pandas as pd
     from zen_creator.utils.settings import ModelSet
 
-    from zen_europe.model_creator import DATA_PATH
-
-    models = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
+    models = ModelSet.load_from_yaml(fixture.LEGACY_DATA / "models.yaml")
     settings = models.settings_patch("bcr_erw_oae_liming_delayed")
     settings = {
         "basalt_erw": {"use_delayed_removal": case.erw_delay},
@@ -66,14 +59,12 @@ def build_case(case, fixture):
             "set_carriers": [
                 "limestone",
                 "hydrated_lime",
-                MARINE_HYDRATE,
                 "carbon",
                 "basalt",
                 "ground_basalt",
             ],
             "set_conversion_technologies": [
                 KILN,
-                "lime_to_application",
                 APP,
                 "basalt_grinding",
                 ERW,
@@ -107,18 +98,6 @@ def build_case(case, fixture):
                 source=source,
             )
 
-        if case.legacy_carrier:
-            # Form the graph shipped with the archived Euler job.
-            app = model.elements[APP]
-            app.reference_carrier.set_data(
-                default_value=["hydrated_lime"], source=source
-            )
-            app.input_carrier.set_data(
-                default_value=["hydrated_lime", "truck_mileage", "diesel"],
-                source=source,
-            )
-            del model.elements["lime_to_application"]
-            del model.elements[MARINE_HYDRATE]
         if case.liming_delay and case.erw_delay and case.interval == 2:
             model.config.plugins = dict(reversed(model.config.plugins.items()))
 
@@ -202,8 +181,7 @@ def check(payload):
         tco2 = registry.Quantity(1, emission_unit).to("metric_ton").m
         lime = np.array([TONNES if year in case.lime_years else 0 for year in years])
         basalt = np.array([TONNES if year in FIRST_YEARS else 0 for year in years])
-        hydrate = "hydrated_lime" if case.legacy_carrier else MARINE_HYDRATE
-        close(flow("input", APP, hydrate, "tproduct/h"), lime)
+        close(flow("input", APP, "hydrated_lime", "tproduct/h"), lime)
         close(flow("output", KILN, "hydrated_lime", "tproduct/h"), lime)
         close(flow("input", ERW, "ground_basalt", "tproduct/h"), basalt)
         capture = flow("output", KILN, "carbon", "tCO2/h")

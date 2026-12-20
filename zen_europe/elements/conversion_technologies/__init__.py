@@ -38,7 +38,6 @@ from .ICE_petrol import ICE_petrol
 from .lignite_coal_plant import LigniteCoalPlant
 from .lime_ocean_application import LimeOceanApplication
 from .lime_production_ccs import LimeProductionCCS
-from .lime_to_application import LimeToApplication
 from .lng_terminal import LNGTerminal
 from .methanation import Methanation
 from .methanol_from_biomass import MethanolFromBiomass
@@ -73,7 +72,6 @@ from .wind_onshore import WindOnshore
 __all__ = [
     "LimeOceanApplication",
     "LimeProductionCCS",
-    "LimeToApplication",
     "SeawaterMineralization",
     "Photovoltaics",
     "DistrictHeatingGrid",

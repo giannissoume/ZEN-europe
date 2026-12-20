@@ -223,7 +223,7 @@ With infinite knowledge spillover the native regional liming bound includes
 across all model nodes, plus diffusion from earlier liming builds. The 13%
 annual rate compounds to 63.0474% over four years; older liming knowledge
 depreciates under the existing system setting. Current-period cement builds,
-fuel retrofits, hydrate allocation and marine service do not seed the kiln.
+fuel retrofits and marine service do not seed the kiln.
 Cement has no diffusion limit and no new initial stock: the kiln still starts
 at zero, and endogenous cement builds can contribute in subsequent periods.
 The allowance can be used only at eligible coastal nodes from 2034.
@@ -307,13 +307,11 @@ is 24.25 t limestone/h in newly generated inputs. This uses the
 same native regional constraint and all-node normalization as the
 electrochemical rollout, with the default infinite knowledge spillover.
 
-Liming variants route dry hydrate through a one-to-one, zero-cost
-allocation to `hydrated_lime_for_application`. Both the allocation and
-marine application reference this closed carrier. Previously production
-referenced `hydrated_lime`; it now references `limestone`. In both designs
-downstream service capacity supplies zero kiln build allowance. Marine freight, diesel, removal credit,
-national marine limits, production capture and geological storage follow the
-existing pathway definitions.
+Marine application directly consumes and references dry hydrated lime,
+while the kiln references limestone. As a result, marine application capacity
+does not contribute to the kiln build allowance. Marine freight, diesel, the
+removal credit, national marine limits, production capture and geological storage
+use the same pathway coefficients and bounds.
 
 **Synthetic-gas caveat.** Liming uses the baseline IPCC fuel-carbon factor for
 captured fuel CO₂ from the pooled `natural_gas` carrier. Baseline `methanation`
@@ -443,9 +441,8 @@ Compare power `capacity_addition` for `lime_production_ccs` by investment
 year and sum across `set_location` for Europe. Convert saved mass units to
 t/h and divide new limestone-reference additions by 1.4682213 to compare
 with archived hydrate-reference capacity. For annual dry hydrate
-spread, select `lime_ocean_application` and `hydrated_lime_for_application`
-in `flow_conversion_input`. The historical pre-bridge input uses
-`hydrated_lime`. Use `time_steps_year2operation` in the saved
+spread, select `lime_ocean_application` and `hydrated_lime`
+in `flow_conversion_input`. Use `time_steps_year2operation` in the saved
 `dict_all_sequence_time_steps.json` and weight each rate by its
 `time_steps_operation_duration` from `parameters.nc`, then sum over steps
 and nodes. Convert the saved unit to tonnes. For the immediate control,

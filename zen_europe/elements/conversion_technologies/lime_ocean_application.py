@@ -19,10 +19,10 @@ class LimeOceanApplication(ConversionTechnology):
         return LimingOaeParameters(self.source_path)
 
     def _set_reference_carrier(self) -> Attribute:
-        """Reference the downstream carrier for marine application."""
+        """Measure application in tonnes of dry hydrated lime."""
         return Attribute(
             name="reference_carrier",
-            default_value=["hydrated_lime_for_application"],
+            default_value=["hydrated_lime"],
             element=self,
         )
 
@@ -30,7 +30,7 @@ class LimeOceanApplication(ConversionTechnology):
         """Set the input flows."""
         return Attribute(
             name="input_carrier",
-            default_value=["hydrated_lime_for_application", "truck_mileage", "diesel"],
+            default_value=["hydrated_lime", "truck_mileage", "diesel"],
             element=self,
         )
 

@@ -73,11 +73,10 @@ def build(
             "set_carriers": [
                 "limestone",
                 "hydrated_lime",
-                "hydrated_lime_for_application",
                 "carbon",
             ],
             "set_conversion_technologies": (
-                ["lime_production_ccs", "lime_to_application"]
+                ["lime_production_ccs"]
                 + (["lime_ocean_application"] if application else [])
             ),
         },

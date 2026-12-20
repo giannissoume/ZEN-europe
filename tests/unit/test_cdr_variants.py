@@ -95,7 +95,6 @@ def test_cdr_application_combination(name, enabled):
         ("lime_ocean_application", oae),
         ("basalt_grinding", erw),
         ("lime_production_ccs", oae),
-        ("lime_to_application", oae),
         ("seawater_mineralization", electrochemical),
     ):
         assert (technology in model.elements) == active, (name, technology)
@@ -113,7 +112,6 @@ def test_cdr_application_combination(name, enabled):
         ("ground_basalt", erw),
         ("limestone", True),  # every declared variant includes cement
         ("hydrated_lime", oae),
-        ("hydrated_lime_for_application", oae),
         ("olivine", electrochemical),
     ):
         assert (carrier in model.carriers) == active, (name, carrier)

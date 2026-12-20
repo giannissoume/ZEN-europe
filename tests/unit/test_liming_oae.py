@@ -12,18 +12,12 @@ from zen_europe.datasets.datasets.energy_system.marine_regions_eez import (
     MarineRegionsEez,
 )
 from zen_europe.elements.carriers.hydrated_lime import HydratedLime
-from zen_europe.elements.carriers.hydrated_lime_for_application import (
-    HydratedLimeForApplication,
-)
 from zen_europe.elements.carriers.limestone import Limestone
 from zen_europe.elements.conversion_technologies.lime_ocean_application import (
     LimeOceanApplication,
 )
 from zen_europe.elements.conversion_technologies.lime_production_ccs import (
     LimeProductionCCS,
-)
-from zen_europe.elements.conversion_technologies.lime_to_application import (
-    LimeToApplication,
 )
 from zen_europe.settings.liming_oae import LimingOaeSettings
 
@@ -233,30 +227,20 @@ def test_rollout_inputs_are_regional_and_keep_geography(model, interval):
     assert app.capacity_limit.df.loc[("DE", 2034)] == pytest.approx(56831 * 40 / 8760)
 
 
-def test_allocation_reference_and_boundaries(model):
+def test_direct_application_reference_and_boundaries(model):
     kiln = LimeProductionCCS(model)
-    bridge = LimeToApplication(model)
     marine = LimeOceanApplication(model)
-    carrier = HydratedLimeForApplication(model)
+    hydrate = HydratedLime(model)
     assert kiln.reference_carrier.default_value == ["limestone"]
-    assert bridge.input_carrier.default_value == ["hydrated_lime"]
-    assert "hydrated_lime" in kiln.output_carrier.default_value
-    assert bridge.reference_carrier.default_value == [carrier.name]
-    assert bridge.output_carrier.default_value == marine.reference_carrier.default_value
-    assert bridge.conversion_factor.default_value == [
-        {"hydrated_lime": {"default_value": 1, "unit": "tproduct/tproduct"}}
+    assert hydrate.name in kiln.output_carrier.default_value
+    assert marine.reference_carrier.default_value == [hydrate.name]
+    assert marine.input_carrier.default_value == [
+        hydrate.name,
+        "truck_mileage",
+        "diesel",
     ]
-    for attr in (
-        bridge.capex_specific_conversion,
-        bridge.opex_specific_fixed,
-        bridge.opex_specific_variable,
-        bridge.carbon_intensity_technology,
-        carrier.availability_import,
-        carrier.availability_import_yearly,
-        carrier.availability_export,
-        carrier.availability_export_yearly,
-    ):
-        assert attr.default_value == 0
+    assert hydrate.availability_import.default_value == 0
+    assert hydrate.availability_export.default_value == 0
 
 
 @pytest.mark.parametrize("kilns", [0, 2])

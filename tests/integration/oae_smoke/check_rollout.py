@@ -9,16 +9,12 @@ from pathlib import Path
 
 import pandas as pd
 
-LEGACY_DATA = DATA_PATH.parent / "tests" / "fixtures" / "legacy"
-
 PARENT = "bcr_erw_oae_electrochemical_rollout"
 COMPARISON = f"{PARENT}_2034"
 KILN = "lime_production_ccs"
 APP = "lime_ocean_application"
-BRIDGE = "lime_to_application"
 ELECTRO = "seawater_mineralization"
 HYDRATE = "hydrated_lime"
-MARINE_HYDRATE = "hydrated_lime_for_application"
 STORAGE = "fixture_storage"
 FOUR_YEAR_TPH = 2 * 300 / 24 * 1.94  # limestone input nameplate
 ELECTRO_TPH = 100_000 * 1.5 / (8760 * 0.90)
@@ -36,7 +32,7 @@ class Case:
     sharing: bool = False
     delay: bool = False
     unused_service: bool = False
-    same_reference: str | None = None
+    same_reference: bool = False
     parent: bool = False
 
     @property
@@ -55,14 +51,7 @@ CASES = (
         (2034, 2038),
         delay=True,
         unused_service=True,
-        same_reference=APP,
-    ),
-    Case(
-        "coupled_allocation",
-        (2034, 2038),
-        delay=True,
-        unused_service=True,
-        same_reference=BRIDGE,
+        same_reference=True,
     ),
     Case("growth_4y", (2034, 2038)),
     Case("growth_2y", (2032, 2034, 2036)),
@@ -75,18 +64,14 @@ def build(case):
     import build_and_run as fixture
     from zen_creator.utils.settings import ModelSet
 
-    from zen_europe.model_creator import DATA_PATH
-
-    models = ModelSet.load_from_yaml(LEGACY_DATA / "models.yaml")
+    models = ModelSet.load_from_yaml(fixture.LEGACY_DATA / "models.yaml")
     settings = models.settings_patch(PARENT if case.parent else COMPARISON)
 
     def configure(model, source, coeff):
         kiln = model.elements[KILN]
         app = model.elements[APP]
-        bridge = model.elements[BRIDGE]
         assert kiln.reference_carrier.default_value == ["limestone"]
-        for tech in (app, bridge):
-            assert tech.reference_carrier.default_value == [MARINE_HYDRATE]
+        assert app.reference_carrier.default_value == [HYDRATE]
 
         h = model.elements["hydrogen"]
         h.demand.set_data(default_value=100, unit="MW", source=source)
@@ -123,34 +108,32 @@ def build(case):
         if case.unused_service:
             # Install large idle capacity at DE in the first period. A binding
             # upper limit makes the counterfactual market-share contribution exact.
-            for tech in (bridge, app):
-                for attr in (tech.capacity_limit, tech.capacity_lower_limit):
-                    attr.set_data(
-                        df=pd.Series(
-                            {
-                                node: SERVICE_TPH if node == "DE" else 0
-                                for node in case.nodes
-                            },
-                            name=attr.name,
-                        ).rename_axis("node"),
-                        unit="tproduct/h",
-                        source=source,
-                    )
+            for attr in (app.capacity_limit, app.capacity_lower_limit):
+                attr.set_data(
+                    df=pd.Series(
+                        {
+                            node: SERVICE_TPH if node == "DE" else 0
+                            for node in case.nodes
+                        },
+                        name=attr.name,
+                    ).rename_axis("node"),
+                    unit="tproduct/h",
+                    source=source,
+                )
         if case.same_reference:
             # Counterfactual only: put the idle service into the limestone
             # market with a mock 1:1 co-input. Keep its hydrate flows intact.
-            service = model.elements[case.same_reference]
-            service.reference_carrier.set_data(
+            app.reference_carrier.set_data(
                 default_value=["limestone"], source=source
             )
-            service.input_carrier.set_data(
-                default_value=[*service.input_carrier.default_value, "limestone"],
+            app.input_carrier.set_data(
+                default_value=[*app.input_carrier.default_value, "limestone"],
                 source=source,
             )
-            service.conversion_factor.set_data(
+            app.conversion_factor.set_data(
                 default_value=[
-                    *service.conversion_factor.default_value,
-                    {MARINE_HYDRATE: {"default_value": 1, "unit": "tproduct/tproduct"}},
+                    *app.conversion_factor.default_value,
+                    {HYDRATE: {"default_value": 1, "unit": "tproduct/tproduct"}},
                 ],
                 source=source,
             )
@@ -159,12 +142,11 @@ def build(case):
         "set_carriers": [
             "limestone",
             HYDRATE,
-            MARINE_HYDRATE,
             "carbon",
             "hydrogen",
             "olivine",
         ],
-        "set_conversion_technologies": [KILN, BRIDGE, APP, ELECTRO],
+        "set_conversion_technologies": [KILN, APP, ELECTRO],
     }
     return fixture.build(
         case.name,
@@ -236,12 +218,8 @@ def check(payload):
         electro_add = capacity(ds, "capacity_addition", ELECTRO)
         produced = flow("output", KILN, HYDRATE)
         rock = flow("input", ELECTRO, "olivine")
-        applied = flow("input", APP, MARINE_HYDRATE)
-        bridge_in = flow("input", BRIDGE, HYDRATE)
-        bridge_out = flow("output", BRIDGE, MARINE_HYDRATE)
+        applied = flow("input", APP, HYDRATE)
         close(applied, produced)
-        close(bridge_in, applied)
-        close(bridge_out, bridge_in)
         close(flow("input", APP, "diesel", 1), applied * c["diesel"])
         close(flow("input", APP, "truck_mileage", 1e6), applied * 100)
         close(flow("input", KILN, "limestone"), produced * c["limestone"])
@@ -252,7 +230,7 @@ def check(payload):
         close(flow("input", STORAGE, "carbon"), captured)
         close(capacity(ds, "capacity_investment", KILN), kiln_add)
         close(capacity(ds, "capacity_investment", ELECTRO), electro_add)
-        for tech in (KILN, APP, BRIDGE, ELECTRO):
+        for tech in (KILN, APP, ELECTRO):
             for attribute in (
                 "capacity_existing",
                 "capacity_investment_existing",
@@ -305,10 +283,9 @@ def check(payload):
             for values in (kiln_add, electro_add, applied, rock):
                 close(values[inland], 0)
         if case.unused_service:
-            for tech, service in ((APP, applied), (BRIDGE, bridge_in)):
-                close(capacity(ds, "capacity", tech)[0, 0], SERVICE_TPH)
-                close(capacity(ds, "capacity_previous", tech)[0, 1], SERVICE_TPH)
-                close(service[:, 0], 0)
+            close(capacity(ds, "capacity", APP)[0, 0], SERVICE_TPH)
+            close(capacity(ds, "capacity_previous", APP)[0, 1], SERVICE_TPH)
+            close(applied[:, 0], 0)
 
         for tech, expected in (
             (
@@ -319,13 +296,11 @@ def check(payload):
                 + produced * HOURS * c["production_variable_opex"],
             ),
             (APP, applied * HOURS * c["application_variable_opex"]),
-            (BRIDGE, np.zeros_like(applied)),
         ):
             saved = ds.cost_opex_yearly.sel(
                 set_technologies=tech, set_location=list(case.nodes)
             )
             close(saved.fillna(0) * 1e6, expected)
-        close(ds.cost_capex_overnight.sel(set_technologies=BRIDGE).fillna(0), 0)
 
         electro_power = flow("input", ELECTRO, "electricity")
         close(electro_power, rock * 2.5 / 1.5)

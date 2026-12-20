@@ -16,7 +16,6 @@ from .ground_basalt import GroundBasalt
 from .hard_coal import HardCoal
 from .heat import Heat
 from .hydrated_lime import HydratedLime
-from .hydrated_lime_for_application import HydratedLimeForApplication
 from .hydrogen import Hydrogen
 from .kerosene import Kerosene
 from .lignite import Lignite
@@ -39,7 +38,6 @@ from .wet_biomass import WetBiomass
 
 __all__ = [
     "HydratedLime",
-    "HydratedLimeForApplication",
     "Limestone",
     "Basalt",
     "Biomass",
