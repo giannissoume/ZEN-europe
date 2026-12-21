@@ -165,7 +165,8 @@ class CementProductionGardarsdottir(Dataset[pd.Series]):
                 description=(
                     "From the original 6.875 EUR2014/t clinker variable OPEX, "
                     "remove only the embedded limestone: the 5 EUR2014/t clinker "
-                    "raw meal line (CEMCAP D4.6 Table 3.5) times the Nordic cost "
+                    "raw meal line (CEMCAP D4.6 Table 3.5; Gardarsdottir et al. "
+                    "2019, Table 4) times the Nordic cost "
                     "share of 4.20/9.20 (Rootzén and Johnsson Table 4). Both costs "
                     "are converted to the model price year before the residual is "
                     "expressed per tonne limestone. Import is paid separately."
