@@ -41,7 +41,12 @@ class BiocharToHardCoal(ConversionTechnology):
             source=AssumptionInformation(
                 description=(
                     "Biochar used as fuel is represented as an energy-equivalent "
-                    "substitute for hard coal."
+                    "substitute for hard coal. Laboratory co-firing supports this: "
+                    "biochar co-fired with pulverized coal at up to 40% of the "
+                    "energy input matches the coal's volatile matter, fixed carbon "
+                    "and heating value more closely than raw biomass, although its "
+                    "ash is richer in Ca and Mg (Chen et al. 2022, ACS Engineering Au, "
+                    "doi:10.1021/acsengineeringau.2c00012)."
                 ),
             ),
         )
