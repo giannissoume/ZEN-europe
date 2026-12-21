@@ -3,12 +3,14 @@
 from zen_creator import MetaData
 
 # These are mass fractions/ratios, not a quarry grade or a measure of cost.
-RAW_MEAL_T_PER_T_CLINKER = 1.60  # CEMCAP D4.6 Table 3.1; Voldsund et al. 2019, Table 1
+# CEMCAP D4.6 Table 3.1; Voldsund et al. 2019, Table 1
+RAW_MEAL_T_PER_T_CLINKER = 1.60
 CARBONATE_FRACTION_RAW_MEAL = 0.78  # CEMCAP D4.2, Table 3.1
 LIMESTONE_T_PER_T_CLINKER = RAW_MEAL_T_PER_T_CLINKER * CARBONATE_FRACTION_RAW_MEAL
 
 # Apply the Nordic *cost* share to the CEMCAP raw meal line, not to total VOM.
-RAW_MEAL_EUR2014_PER_T_CLINKER = 5.0  # CEMCAP D4.6 Table 3.5; Gardarsdottir et al. 2019, Table 4
+# CEMCAP D4.6 Table 3.5; Gardarsdottir et al. 2019, Table 4
+RAW_MEAL_EUR2014_PER_T_CLINKER = 5.0
 LIMESTONE_SHARE_RAW_MATERIAL_COST = 4.20 / 9.20  # Rootzén & Johnsson, Table 4
 EMBEDDED_LIMESTONE_EUR2014_PER_T_CLINKER = (
     RAW_MEAL_EUR2014_PER_T_CLINKER * LIMESTONE_SHARE_RAW_MATERIAL_COST
